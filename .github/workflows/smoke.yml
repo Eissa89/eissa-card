@@ -1,0 +1,53 @@
+# Smoke test: opens the site in a real Chromium and checks the things that matter (see tests/smoke.mjs for the list).
+# GitHub's runners have internet, so this is the run that exercises the REAL GSAP, html2canvas and Three.js from their CDNs.
+#
+#   * Runs on every push to main and on every pull request. Nothing here changes how the site is published:
+#     GitHub Pages deploys exactly as before, whether this passes or fails.
+#   * Run it by hand against the live site: Actions tab -> "smoke" -> Run workflow -> paste
+#     https://eissa89.github.io/eissa-card/ (leave it empty to test the files in the repo).
+#   * Turn it off: delete this file.
+#
+# Playwright is pinned to the version the test was written with. Dependabot or you can bump it later.
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Optional: test a deployed site instead of the repo files, e.g. https://eissa89.github.io/eissa-card/"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Smoke test
+        env:
+          TEST_URL: ${{ github.event.inputs.url }}
+        run: |
+          if [ -n "$TEST_URL" ]; then
+            node tests/smoke.mjs "--url=$TEST_URL"
+          else
+            node tests/smoke.mjs
+          fi
