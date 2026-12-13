@@ -174,7 +174,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 | hero | 72 | gating, render-on-demand, off-screen/hidden-tab pause, theme re-colour, context loss, resize, static fallback |
 | world | 64 | 7 scenes in AR and EN, RTL mirroring, counters, last-scene buttons, language switch, real video clips, phone, no-JS and old-browser fallbacks |
 | whole page | 84 | original vs new side by side in 7 viewport/theme/language combinations (layout identical; the only visible differences are the new button and the dots), theme and language switching, CDNs blocked, main ↔ world round trip, request weight, no colour function html2canvas cannot parse |
-| `tests/smoke.mjs` | 22 | the version you can run yourself (§9); I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, or when the share image is missing, over 300 KB or not the declared size |
+| `tests/smoke.mjs` | 22 (24 when the libraries can be loaded) | the version you can run yourself (§9); I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, or when the share image is missing, over 300 KB or not the declared size |
 
 **Not checked — please do these yourself:**
 
@@ -226,6 +226,10 @@ code 0 = all passed.
 **On GitHub:** `.github/workflows/smoke.yml` runs it on every push to `main` and on every pull request (Actions tab; green tick or red
 cross next to the commit). GitHub's runners have internet, so *that* run uses the real GSAP, html2canvas and Three.js, which I could
 not do here. It also has a "Run workflow" button that asks for a URL, so you can test the live site from a phone after a deploy.
+When the libraries load, two more checks run: html2canvas can snapshot the page in Arabic and in English (so the ink is really
+available, not silently falling back), and a click plays the ink to the end. Every run also keeps screenshots for 14 days (run page,
+*Artifacts*, `smoke-shots`): what html2canvas drew (`snapshot-*.png`) and two frames of the ink in flight (`ink-ar-frame*.png`).
+Open them after any CSS change; they are the quickest way to see how the effect looks with the real libraries.
 It never blocks Pages from publishing. To turn it off, delete the file. I could check the file's YAML but could not run the workflow
 itself here, so treat the first run as a test of the workflow too: if it fails, open the run, find the line that starts with
 `FAIL`, and either tell me or compare it with §7. The actions are pinned to `@v6` and Playwright to `1.63.0`, the version the

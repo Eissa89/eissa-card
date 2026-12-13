@@ -12,9 +12,14 @@
 
    Checks: every local file the pages reference exists · the share image (og:image) exists, is under 300 KB and the declared size ·
    intro finishes and unlocks the page · portrait loads as WebP ·
-   theme and language switches settle · 3D hero state is consistent · phone width has no sideways scroll ·
+   theme and language switches settle · 3D hero state is consistent · ink effect snapshots and plays (when libraries load) ·
+   phone width has no sideways scroll ·
    reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
    the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings.
+
+   With the libraries available there is one more check (24 instead of 22): html2canvas can snapshot the page in Arabic and English
+   and a click plays the ink to the end. Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames
+   of the ink in flight (ink-*.png); the GitHub workflow uploads them.
 
    Exit code 0 = all passed. Optional env: SMOKE_ROUTES=<module exporting async (context) => {...}> to stub network routes. */
 import http from 'node:http';
@@ -76,9 +81,10 @@ const NOISE = online || stubRoutes ? /GPU stall|Too many active WebGL/ : /Failed
 const isNoise = (m) => NOISE.test(m.text()) || (/Failed to load resource/.test(m.text()) && /fonts\.(googleapis|gstatic)\.com/.test((m.location() || {}).url || ''));
 
 async function open(origin, o = {}) {
-  const { pathname = '', theme = 'light', lang = 'ar', session = true, viewport = { width: 1280, height: 800 }, touch = false, reduce = false } = o;
+  const { pathname = '', theme = 'light', lang = 'ar', session = true, viewport = { width: 1280, height: 800 }, touch = false, reduce = false, keepShots = false } = o;
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, reducedMotion: reduce ? 'reduce' : 'no-preference' });
   if (stubRoutes) await stubRoutes(ctx);
+  if (keepShots) await ctx.addInitScript(keepH2cShots);
   if (!REMOTE) await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());     // fonts do not matter for these checks and slow them down
   await ctx.addInitScript(({ theme, lang, session }) => {
     window.__introDone = 0; window.addEventListener('eissa:intro-done', () => { window.__introDone = Math.round(performance.now()); });
@@ -92,6 +98,20 @@ async function open(origin, o = {}) {
   await page.goto(origin + pathname, { waitUntil: 'load' });
   return { ctx, page, logs, failed };
 }
+// Test-side only: wraps window.html2canvas so the canvases it returns can be saved as PNGs (the page frees them once uploaded to the GPU).
+const keepH2cShots = () => {
+  let wrapped;
+  Object.defineProperty(window, 'html2canvas', {
+    configurable: true,
+    get() { return wrapped; },
+    set(fn) {
+      if (typeof fn !== 'function') { wrapped = fn; return; }
+      wrapped = Object.assign(function () {
+        return fn.apply(this, arguments).then((c) => { try { window.__h2cShots = (window.__h2cShots || []).concat(c.toDataURL('image/png')).slice(-2); } catch (e) { /* tainted canvas */ } return c; });
+      }, fn);
+    }
+  });
+};
 const jump = (page, y) => page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), y);
 
 // ================================================================ the checks
@@ -229,6 +249,50 @@ await check('colours', async () => {
   ok('ink-bleed: no colour function html2canvas cannot parse in the light theme', light.elements > 100 && light.offenders === 0, JSON.stringify(light));
   ok('ink-bleed: ... and none in the dark theme', dark.elements > 100 && dark.offenders === 0, JSON.stringify(dark));
   await ctx.close();
+});
+
+// 3c. the ink effect with html2canvas: it can snapshot this page, and a click plays the ink to the end -------------------------
+// Needs html2canvas (the real one from the CDN, or the stand-in from SMOKE_ROUTES), so it is skipped when the CDN is unreachable.
+// With SMOKE_SHOTS=<folder> it also saves what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png),
+// which is how to see, for example, whether the Arabic text in the snapshot keeps its letters joined. The GitHub workflow uploads them.
+const SHOTS = process.env.SMOKE_SHOTS ? path.resolve(process.env.SMOKE_SHOTS) : null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const saveDataUrl = (name, url) => { if (SHOTS && url) fs.writeFileSync(path.join(SHOTS, name), Buffer.from(url.split(',')[1], 'base64')); };
+if (online || stubRoutes) await check('ink', async () => {
+  const eligible = (page) => page.evaluate(() => ({ webgl2: !!document.createElement('canvas').getContext('webgl2'), lowMem: !!(navigator.deviceMemory && navigator.deviceMemory <= 2), saveData: !!(navigator.connection && navigator.connection.saveData) }));
+  const waitSnapshot = async (page) => {
+    const h = await page.waitForFunction(() => { const s = window.InkBleed && window.InkBleed.status(); return s && (s.snapshot || s.broken || s.failures >= 2) ? s : null; }, null, { timeout: 40000, polling: 250 }).catch(() => null);
+    return h ? h.jsonValue() : page.evaluate(() => (window.InkBleed ? window.InkBleed.status() : 'InkBleed missing'));
+  };
+  const seen = [];
+  for (const lang of ['ar', 'en']) {
+    const { ctx, page, logs } = await open(ORIGIN, { pathname: BASE, lang, theme: 'light', keepShots: !!SHOTS });
+    const elig = await eligible(page);
+    if (!elig.webgl2 || elig.lowMem || elig.saveData) { note('ink-bleed: not checked on this machine (' + JSON.stringify(elig) + '), the page treats it as unable or unwilling to run the ink'); await ctx.close(); return; }
+    const st = await waitSnapshot(page);
+    const good = !!(st && st.snapshot && !st.broken && !st.failures);
+    seen.push({ lang, good, st: good ? 'ok' : st, logs: logs.filter((l) => /\[ink\]/.test(l)) });
+    if (good) {
+      if (SHOTS) saveDataUrl(`snapshot-${lang}-dark.png`, await page.evaluate(() => (window.__h2cShots || []).slice(-1)[0] || null));   // light page -> the snapshot is of the DARK theme
+      if (lang === 'ar') {                                                                   // play it once, in the site's main language
+        await page.click('#theme-toggle');
+        const started = await page.waitForFunction(() => document.documentElement.classList.contains('fx-ink-run'), null, { timeout: 2000 }).then(() => true).catch(() => false);
+        let frame = 0;
+        for (const wait of [300, 450]) {                                                     // two frames while the ink is moving (timing is approximate)
+          if (!SHOTS || !(await page.evaluate(() => document.documentElement.classList.contains('fx-ink-run')))) break;
+          await page.waitForTimeout(wait);
+          fs.writeFileSync(path.join(SHOTS, `ink-ar-frame${++frame}.png`), await page.screenshot());
+        }
+        await page.waitForFunction(() => !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(document.documentElement.className), null, { timeout: 9000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const end = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), cls: document.documentElement.className, stored: localStorage.getItem('site_theme'), overlay: !!(document.getElementById('fx-ink') && document.getElementById('fx-ink').classList.contains('is-active')) }));
+        ok('ink-bleed: a click plays the ink to the end, lands on the other theme, leaves nothing behind and logs no errors',
+          started && end.dark && end.stored === 'dark' && !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(end.cls) && !end.overlay && logs.length === 0, JSON.stringify({ started, end, logs }));
+      }
+    }
+    await ctx.close();
+  }
+  ok('ink-bleed: html2canvas takes a usable snapshot of the page in Arabic and in English (so the ink is available, not silently falling back)', seen.length === 2 && seen.every((s) => s.good), JSON.stringify(seen));
 });
 
 // 4. phone width --------------------------------------------------------------------------------------------------------
