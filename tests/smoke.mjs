@@ -345,6 +345,8 @@ if (online || stubRoutes) await check('ink', async () => {
     const measured = seen.filter((s) => Array.isArray(s.pills));
     if (measured.length < seen.length) note('ink-bleed: could not measure the pills in the snapshot (' + JSON.stringify(seen.map((s) => s.pills)) + ')');
     ok('ink-bleed: pills (a dot and a text in a rounded box) keep their contents in the snapshot instead of coming out empty', measured.every((s) => s.pills.every((p) => p.hidden.length === 0)), JSON.stringify(measured.map((s) => ({ lang: s.lang, pills: s.pills }))));
+    // what was measured: per child, the share of its pixels that differ from the pill's own background (0.02 or more counts as "shows something")
+    note('ink-bleed: pills looked at in the snapshot — ' + measured.map((s) => s.lang + ': ' + (s.pills.map((p) => p.box + ' [' + p.kids.join(', ') + ']').join('; ') || 'none inside the captured area (nothing to check)')).join(' | '));
   }
 });
 
