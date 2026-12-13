@@ -1,0 +1,93 @@
+/* Eissa Card v5 — effects stylesheet (intro, ink-bleed, hero dots).
+   Loaded render-blocking from <head> on purpose: the intro backdrop must exist at first paint.
+   Everything here is inert unless the matching class/element exists, so deleting a feature = deleting its block. */
+
+/* ---------- shared state helpers ---------- */
+/* While the live page flips theme under an overlay, no CSS transition may play. */
+html.fx-no-trans *, html.fx-no-trans *::before, html.fx-no-trans *::after { transition: none !important; }
+
+/* Tier 3 of the theme switch: plain cross-fade. */
+html.fx-theme-fade, html.fx-theme-fade *, html.fx-theme-fade *::before, html.fx-theme-fade *::after {
+  transition: background-color .45s ease, color .45s ease, border-color .45s ease, fill .45s ease,
+              stroke .45s ease, box-shadow .45s ease, outline-color .45s ease !important;
+}
+
+/* Tier 2: View Transition circle reveal (the clip-path animation is driven from ink-bleed.js). */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+
+/* Tier 1: WebGL overlay. z-index sits above the sticky header (100) and toast (3000), below the custom cursor (9999). */
+#fx-ink { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9000; pointer-events: none; visibility: hidden; }
+#fx-ink.is-active { visibility: visible; }
+
+/* ---------- intro (image preloader) ---------- */
+.fx-intro-root { display: none; }
+/* Scroll lock is applied by preloader.js only (class fx-intro-lock), so a script that never runs can never freeze the page. */
+html.fx-intro-lock { overflow: hidden; scrollbar-gutter: stable; }
+html.fx-intro .fx-intro-root {
+  display: block; position: fixed; inset: 0; z-index: 8000; overflow: hidden;
+  /* Safety net: if scripts never finish (blocked file, JS error) the overlay removes itself. */
+  animation: fx-failsafe .35s ease 6s forwards;
+}
+@keyframes fx-failsafe { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+.fx-intro-bg { position: absolute; inset: 0; background: var(--bg); transform-origin: 50% 100%; }
+.fx-intro-stack { position: absolute; inset: 0; pointer-events: none; }
+.fx-frame {
+  position: absolute; left: 50%; top: 50%;
+  width: var(--fx-w, 280px); height: var(--fx-h, 350px);
+  margin: calc(var(--fx-h, 350px) / -2) 0 0 calc(var(--fx-w, 280px) / -2);
+  border-radius: var(--radius-lg); overflow: hidden; background: var(--bg-soft);
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .35);
+  transform: scale(0); will-change: transform;
+}
+.fx-frame img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; object-position: center top; }
+/* The last frame is the hero portrait itself, styled exactly like .hero-portrait-img + overlay so the hand-off is invisible. */
+.fx-frame--hero img { filter: grayscale(1) contrast(1.05) brightness(.95); }
+.fx-frame--hero::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(18, 17, 16, .02) 0%, rgba(18, 17, 16, .72) 80%, rgba(18, 17, 16, .9) 100%); }
+.fx-skip {
+  position: absolute; left: 50%; bottom: max(22px, env(safe-area-inset-bottom)); transform: translateX(-50%);
+  z-index: 2; min-height: 44px; padding: 8px 18px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel-glass); color: var(--muted);
+  font: 700 11px/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+}
+.fx-skip:hover { color: var(--ink); border-color: var(--accent); }
+.fx-skip [lang] { display: none; }
+html[lang="ar"] .fx-skip [lang="ar"], html[lang="en"] .fx-skip [lang="en"] { display: inline; }
+
+/* ---------- hero dots (Three.js layer + static fallback) ---------- */
+.hero-stage { position: relative; isolation: isolate; }
+.hero-stage::before {                         /* static dots: always present, hidden once WebGL takes over */
+  content: ""; position: absolute; inset: 0; z-index: -2; pointer-events: none; opacity: .55;
+  /* Plain rgba() on purpose, not color-mix(): browsers compute color-mix() to color(srgb ...), which html2canvas 1.4.1
+     (the ink-bleed snapshot) cannot parse and would throw on. Values == --accent in each theme; keep them in sync. */
+  background-image: radial-gradient(circle, rgba(200, 90, 50, .38) 1.2px, transparent 1.7px);
+  background-size: 34px 34px;
+  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 72% 46%, #000 12%, transparent 74%);
+          mask-image: radial-gradient(ellipse 62% 78% at 72% 46%, #000 12%, transparent 74%);
+  transition: opacity .6s ease;
+}
+html.dark .hero-stage::before { background-image: radial-gradient(circle, rgba(226, 109, 67, .38) 1.2px, transparent 1.7px); }
+html[dir="rtl"] .hero-stage::before {
+  -webkit-mask-image: radial-gradient(ellipse 62% 78% at 28% 46%, #000 12%, transparent 74%);
+          mask-image: radial-gradient(ellipse 62% 78% at 28% 46%, #000 12%, transparent 74%);
+}
+.hero-stage.fx-gl::before { opacity: 0; }
+.fx-hero-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+  opacity: 0; transition: opacity .9s ease;
+}
+.fx-hero-canvas.is-on { opacity: 1; }
+
+/* ---------- world link (scroll-world entry) ---------- */
+.fx-world-cta { display: inline-flex; align-items: center; gap: 10px; box-sizing: border-box; height: 50px; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-hero-canvas { display: none; }
+  .hero-stage::before { transition: none; }
+}
+@media print {
+  .fx-intro-root, #fx-ink, .fx-hero-canvas, .hero-stage::before, .fx-world-cta { display: none !important; }
+}

@@ -1,0 +1,65 @@
+# Smoke test: opens the site in a real Chromium and checks the things that matter (see tests/smoke.mjs for the list).
+# GitHub's runners have internet, so this is the run that exercises the REAL GSAP, html2canvas and Three.js from their CDNs.
+#
+#   * Runs on every push to main and on every pull request. Nothing here changes how the site is published:
+#     GitHub Pages deploys exactly as before, whether this passes or fails.
+#   * Run it by hand against the live site: Actions tab -> "smoke" -> Run workflow -> paste
+#     https://eissa89.github.io/eissa-card/ (leave it empty to test the files in the repo).
+#   * Each run keeps a few screenshots for 14 days (run page -> Artifacts -> smoke-shots): what html2canvas drew for the ink
+#     effect (snapshot-*.png) and two frames of the ink in flight (ink-ar-frame*.png). Look at them after changing the CSS.
+#   * Turn it off: delete this file.
+#
+# Playwright is pinned to the version the test was written with. Dependabot or you can bump it later.
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Optional: test a deployed site instead of the repo files, e.g. https://eissa89.github.io/eissa-card/"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Smoke test
+        env:
+          TEST_URL: ${{ github.event.inputs.url }}
+          SMOKE_SHOTS: smoke-shots
+        run: |
+          if [ -n "$TEST_URL" ]; then
+            node tests/smoke.mjs "--url=$TEST_URL"
+          else
+            node tests/smoke.mjs
+          fi
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: smoke-shots
+          path: smoke-shots/
+          if-no-files-found: ignore
+          retention-days: 14

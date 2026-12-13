@@ -1,0 +1,368 @@
+#!/usr/bin/env node
+/* tests/smoke.mjs — one-command check that the site still works, in a real browser.
+
+   Setup (once, in any folder):   npm i -D playwright && npx playwright install chromium
+   Run from the repo root:        node tests/smoke.mjs                 (serves this folder itself, no other server needed)
+                                  node tests/smoke.mjs --headed        (watch it happen)
+                                  node tests/smoke.mjs --url=https://eissa89.github.io/eissa-card/   (test the deployed site)
+
+   It runs the page with the REAL libraries from their CDNs when the network allows it (GSAP, html2canvas, Three.js),
+   and says so. When a CDN cannot be reached it still passes if the page degrades the way it is supposed to
+   (no intro, plain theme switch, static dot field), so a green run means "works" in both situations.
+
+   Checks: every local file the pages reference exists · the share image (og:image) exists, is under 300 KB and the declared size ·
+   intro finishes and unlocks the page · portrait loads as WebP ·
+   theme and language switches settle · 3D hero state is consistent · ink effect snapshots and plays (when libraries load) ·
+   phone width has no sideways scroll ·
+   reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
+   the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings.
+
+   With the libraries available there is one more check (24 instead of 22): html2canvas can snapshot the page in Arabic and English
+   and a click plays the ink to the end. Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames
+   of the ink in flight (ink-*.png); the GitHub workflow uploads them.
+
+   Exit code 0 = all passed. Optional env: SMOKE_ROUTES=<module exporting async (context) => {...}> to stub network routes. */
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v === undefined ? true : v]; }));
+const REMOTE = typeof args.url === 'string' ? args.url.replace(/\/?$/, '/') : null;
+
+async function loadPlaywright() {
+  try { return await import('playwright'); } catch (e) { /* try the other places below */ }
+  for (const base of [process.cwd(), ROOT, process.env.PLAYWRIGHT_MODULES].filter(Boolean)) {
+    try { return createRequire(path.join(base, 'noop.js'))('playwright'); } catch (e) { /* next */ }
+  }
+  console.error('Playwright is not installed.\n  npm i -D playwright && npx playwright install chromium');
+  process.exit(2);
+}
+const { chromium } = await loadPlaywright();
+
+// ---------------------------------------------------------------- a tiny static server (so nothing else has to run)
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webm': 'video/webm', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
+function serve(prefix = '') {
+  const server = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (prefix) { if (!p.startsWith(prefix)) { res.writeHead(404).end('outside prefix'); return; } p = p.slice(prefix.length) || '/'; }
+    let f = path.join(ROOT, p);
+    if (!f.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+    try { if (fs.statSync(f).isDirectory()) f = path.join(f, 'index.html'); } catch (e) { /* 404 below */ }
+    fs.readFile(f, (err, buf) => {
+      if (err) { res.writeHead(404).end('not found'); return; }
+      res.writeHead(200, { 'content-type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store' }).end(buf);
+    });
+  });
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, origin: `http://127.0.0.1:${server.address().port}` })));
+}
+
+// ---------------------------------------------------------------- bookkeeping
+const results = [], info = [];
+const ok = (name, cond, extra = '') => results.push([cond ? 'PASS' : 'FAIL', name, cond ? '' : String(extra)]);
+const note = (s) => info.push(s);
+async function check(name, fn) { try { await fn(); } catch (e) { ok(name, false, 'threw: ' + (e && e.message ? e.message : e)); } }
+
+const launchArgs = ['--use-angle=swiftshader', '--use-gl=angle', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const browser = await chromium.launch({ headless: !args.headed, args: launchArgs });
+let stubRoutes = null;
+if (process.env.SMOKE_ROUTES) stubRoutes = (await import(pathToFileURL(path.resolve(process.env.SMOKE_ROUTES)).href)).default;
+
+// Is the CDN reachable from here? (decides how strict the console check is)
+let online = true;
+if (!stubRoutes) {
+  try { const r = await fetch('https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js', { method: 'HEAD', signal: AbortSignal.timeout(5000) }); online = r.ok; } catch (e) { online = false; }
+}
+note(stubRoutes ? 'network: libraries come from the SMOKE_ROUTES stand-ins' : online ? 'network: CDNs reachable, the REAL GSAP / html2canvas / Three.js are exercised' : 'network: CDNs NOT reachable from here, so this run checks the graceful fallbacks (re-run online for the real libraries)');
+const NOISE = online || stubRoutes ? /GPU stall|Too many active WebGL/ : /Failed to load resource|ERR_|GPU stall|Too many active WebGL|\[(intro|ink|hero-3d)\]/;
+const isNoise = (m) => NOISE.test(m.text()) || (/Failed to load resource/.test(m.text()) && /fonts\.(googleapis|gstatic)\.com/.test((m.location() || {}).url || ''));
+
+async function open(origin, o = {}) {
+  const { pathname = '', theme = 'light', lang = 'ar', session = true, viewport = { width: 1280, height: 800 }, touch = false, reduce = false, keepShots = false } = o;
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, reducedMotion: reduce ? 'reduce' : 'no-preference' });
+  if (stubRoutes) await stubRoutes(ctx);
+  if (keepShots) await ctx.addInitScript(keepH2cShots);
+  if (!REMOTE) await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());     // fonts do not matter for these checks and slow them down
+  await ctx.addInitScript(({ theme, lang, session }) => {
+    window.__introDone = 0; window.addEventListener('eissa:intro-done', () => { window.__introDone = Math.round(performance.now()); });
+    try { if (!sessionStorage.getItem('__seeded')) { sessionStorage.setItem('__seeded', '1'); localStorage.setItem('site_theme', theme); localStorage.setItem('site_lang', lang); if (session) sessionStorage.setItem('eissa_intro_v5', '1'); } } catch (e) { /* storage blocked */ }
+  }, { theme, lang, session });
+  const page = await ctx.newPage();
+  const logs = [], failed = [];
+  page.on('pageerror', (e) => logs.push('UNCAUGHT ' + e));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !isNoise(m)) logs.push(m.type().toUpperCase() + ' ' + m.text()); });
+  page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(origin)) failed.push(r.status() + ' ' + r.url().slice(origin.length)); });
+  await page.goto(origin + pathname, { waitUntil: 'load' });
+  return { ctx, page, logs, failed };
+}
+// Test-side only: wraps window.html2canvas so the canvases it returns can be saved as PNGs (the page frees them once uploaded to the GPU).
+const keepH2cShots = () => {
+  let wrapped;
+  Object.defineProperty(window, 'html2canvas', {
+    configurable: true,
+    get() { return wrapped; },
+    set(fn) {
+      if (typeof fn !== 'function') { wrapped = fn; return; }
+      wrapped = Object.assign(function () {
+        return fn.apply(this, arguments).then((c) => { try { window.__h2cShots = (window.__h2cShots || []).concat(c.toDataURL('image/png')).slice(-2); } catch (e) { /* tainted canvas */ } return c; });
+      }, fn);
+    }
+  });
+};
+const jump = (page, y) => page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), y);
+
+// ================================================================ the checks
+let local = null;
+if (!REMOTE) local = await serve('');
+const ORIGIN = REMOTE ? new URL(REMOTE).origin : local.origin;
+const BASE = REMOTE ? new URL(REMOTE).pathname : '/';
+
+// 1. every local file the pages point at exists ------------------------------------------------------------------------
+if (!REMOTE) await check('files', async () => {
+  const missing = [];
+  const scan = (htmlPath, baseDir) => {
+    const html = fs.readFileSync(htmlPath, 'utf8'), refs = new Set();
+    for (const m of html.matchAll(/\b(?:src|href|poster)="([^"]+)"/g)) refs.add(m[1]);
+    for (const m of html.matchAll(/\bsrcset="([^"]+)"/g)) m[1].split(',').forEach((c) => refs.add(c.trim().split(/\s+/)[0]));
+    for (const r of refs) {
+      if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(r) || r === '') continue;
+      const f = path.join(baseDir, decodeURIComponent(r.split(/[?#]/)[0]));
+      const target = fs.existsSync(f) && fs.statSync(f).isDirectory() ? path.join(f, 'index.html') : f;
+      if (!fs.existsSync(target) || fs.statSync(target).size === 0) missing.push(path.relative(ROOT, htmlPath) + ' → ' + r);
+    }
+    return refs.size;
+  };
+  const n1 = scan(path.join(ROOT, 'index.html'), ROOT), n2 = scan(path.join(ROOT, 'world', 'index.html'), path.join(ROOT, 'world'));
+  const js = fs.readFileSync(path.join(ROOT, 'world', 'world.js'), 'utf8');
+  for (const m of js.matchAll(/"(assets\/scene-\d\.webp)"/g)) if (!fs.existsSync(path.join(ROOT, 'world', m[1]))) missing.push('world/world.js → ' + m[1]);
+  ok(`files: all ${n1 + n2} local references in index.html and world/index.html exist and are not empty`, missing.length === 0, missing.join(', '));
+});
+
+// 1b. the share image the page advertises exists, is light enough for link previews and is the size the tags say -----------
+//     (WhatsApp is the strict one: widely reported to drop previews above ~300 KB; Meta's own page says "under 600 KB")
+function imageSize(buf) {
+  if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };          // PNG
+  if (buf[0] === 0xff && buf[1] === 0xd8) {                                                                                          // JPEG: walk to the first SOF marker
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      const m = buf[i + 1];
+      if (m === 0xff) { i++; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+      i += 2 + buf.readUInt16BE(i + 2);
+    }
+  }
+  return null;
+}
+if (!REMOTE) await check('share image', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const meta = (attr, key) => { const m = html.match(new RegExp('<meta[^>]*' + attr + '="' + key + '"[^>]*content="([^"]*)"', 'i')); return m ? m[1] : ''; };
+  const canonical = (html.match(/<link rel="canonical" href="([^"]+)"/) || [])[1] || '';
+  const og = meta('property', 'og:image'), tw = meta('name', 'twitter:image');
+  const declared = { w: +meta('property', 'og:image:width'), h: +meta('property', 'og:image:height') };
+  const bad = [];
+  if (!/^https:\/\//.test(og)) bad.push('og:image must be an absolute https URL');
+  if (og !== tw) bad.push('twitter:image differs from og:image');
+  const rel = og && canonical && og.startsWith(canonical) ? og.slice(canonical.length) : '';
+  const f = rel ? path.join(ROOT, decodeURIComponent(rel)) : '';
+  let desc = 'the file';
+  if (!rel) bad.push('og:image does not start with the canonical URL, so it cannot be matched to a file here');
+  else if (!fs.existsSync(f)) bad.push('file missing: ' + rel);
+  else {
+    const buf = fs.readFileSync(f), kb = Math.round(buf.length / 1024), dim = imageSize(buf);
+    desc = `${dim ? dim.w + '×' + dim.h : '?'} ${path.extname(f).slice(1).toUpperCase()}, ${kb} KB`;
+    if (!/\.(jpe?g|png)$/i.test(f)) bad.push('use JPEG or PNG for share images (some crawlers ignore WebP)');
+    if (buf.length > 300 * 1024) bad.push(`${kb} KB is over 300 KB: WhatsApp may drop the preview image`);
+    if (!dim) bad.push('could not read the image size');
+    else {
+      if (dim.w !== declared.w || dim.h !== declared.h) bad.push(`tags say ${declared.w}×${declared.h} but the file is ${dim.w}×${dim.h}`);
+      if (dim.w < 600 || dim.w / dim.h < 1.5 || dim.w / dim.h > 2.1) bad.push('aim for about 1.91:1 and at least 600 px wide (1200×630)');
+    }
+  }
+  ok(`share image: og:image and twitter:image are the same absolute URL and point at a file that exists (${desc}), light enough and the size the tags declare`, bad.length === 0, bad.join('; '));
+});
+
+// 2. a first visit: the intro (if it plays) ends by itself and gives the page back ----------------------------------------
+await check('intro', async () => {
+  const { ctx, page, logs, failed } = await open(ORIGIN, { pathname: BASE, session: false });
+  const start = await page.evaluate(() => document.documentElement.className);
+  const played = start.split(/\s+/).includes('fx-intro');
+  await page.waitForFunction(() => !document.documentElement.classList.contains('fx-intro'), null, { timeout: 12000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  const st = await page.evaluate(() => { window.scrollTo({ top: 300, behavior: 'instant' }); return { cls: document.documentElement.className, y: Math.round(scrollY), inert: document.querySelectorAll('[inert]').length, done: window.__introDone }; });
+  ok(`intro: ${played ? 'played and finished' : 'did not start (fell back to no intro)'}; the page is unlocked and scrolls`, !st.cls.split(/\s+/).includes('fx-intro') && !st.cls.split(/\s+/).includes('fx-intro-lock') && st.inert === 0 && st.y >= 299, JSON.stringify(st));
+  note(`intro: ${played ? (st.done ? 'finished after ' + st.done + ' ms' : 'ended without the done event (fallback path)') : 'skipped'}`);
+  ok('intro: no console errors, no failed local requests', logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
+  await ctx.close();
+});
+
+// 3. portrait, theme, language, 3D hero --------------------------------------------------------------------------------
+await check('main', async () => {
+  const { ctx, page, logs, failed } = await open(ORIGIN, { pathname: BASE });
+  const img = await page.evaluate(() => { const i = document.querySelector('.hero-portrait-img'); return { src: i.currentSrc, w: i.naturalWidth }; });
+  ok('portrait: loaded as WebP', /\.webp(\?|$)/.test(img.src) && img.w > 0, JSON.stringify(img));
+  await page.waitForTimeout(2500);
+  const hero = await page.evaluate(() => ({ gl: document.getElementById('hero-stage').classList.contains('fx-gl'), st: window.EissaHero ? window.EissaHero.status() : null }));
+  ok('3D hero: either running (WebGL + Three.js available) or cleanly absent (static dots stay)', hero.gl === !!(hero.st && hero.st.on), JSON.stringify(hero));
+  note(`3D hero: ${hero.gl ? 'running' : 'not running (' + (online || stubRoutes ? 'WebGL or Three.js unavailable' : 'CDN unreachable') + ')'}`);
+  const tState = () => page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), stored: localStorage.getItem('site_theme'), meta: document.getElementById('theme-color-meta').content.toLowerCase(), cls: document.documentElement.className }));
+  const before = await tState();
+  await page.click('#theme-toggle');
+  await page.waitForFunction((was) => document.documentElement.classList.contains('dark') !== was && !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(document.documentElement.className), before.dark, { timeout: 9000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const after = await tState();
+  ok('theme: one click flips it, stores it, updates the browser colour, leaves no animation classes behind', after.dark !== before.dark && after.stored === (after.dark ? 'dark' : 'light') && after.meta === (after.dark ? '#11100f' : '#faf7f2') && !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(after.cls), JSON.stringify({ before, after }));
+  await page.click('#theme-toggle'); await page.waitForTimeout(2200);
+  ok('theme: and back', (await tState()).dark === before.dark);
+  const l0 = await page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, h1: document.querySelector('h1').innerText }));
+  await page.click('#lang-toggle'); await page.waitForTimeout(500);
+  const l1 = await page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, h1: document.querySelector('h1').innerText, stored: localStorage.getItem('site_lang') }));
+  ok('language: one click flips language and direction, changes the headline, stores the choice', l1.lang !== l0.lang && l1.dir !== l0.dir && l1.h1 !== l0.h1 && l1.stored === l1.lang, JSON.stringify({ l0, l1 }));
+  ok('main page: console clean and no failed local requests', logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
+  await ctx.close();
+});
+
+// 3b. nothing in the page's CSS may compute to a colour function html2canvas cannot parse --------------------------------
+// The ink-bleed snapshot uses html2canvas 1.4.1, which throws on color(), oklab(), oklch(), lab(), lch(), hwb() and light-dark(). Browsers compute
+// color-mix() to color(srgb ...), so a single color-mix() anywhere inside <body> (pseudo-elements included) would make every snapshot fail and the
+// theme button would quietly fall back to the plain circle reveal. Keep this check if you edit the CSS.
+await check('colours', async () => {
+  const { ctx, page } = await open(ORIGIN, { pathname: BASE });
+  const scan = () => page.evaluate(() => {
+    const BAD = /\b(color|oklab|oklch|lab|lch|hwb|light-dark|color-mix)\(/;
+    const PROPS = ['color', 'background-color', 'background-image', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'box-shadow',
+      'text-shadow', 'text-decoration-color', '-webkit-text-stroke-color', 'outline-color', 'border-image-source', 'fill', 'stroke', 'caret-color'];
+    const skip = (e) => ['fx-ink', 'fx-intro', 'cursor', 'toast'].includes(e.id) || e.classList.contains('fx-hero-canvas') || e.classList.contains('custom-cursor') ||
+      e.hasAttribute('data-html2canvas-ignore') || e.tagName === 'SCRIPT';
+    const bad = []; let n = 0;
+    const one = (e, p) => { const cs = getComputedStyle(e, p); for (const k of PROPS) { const v = cs.getPropertyValue(k); if (BAD.test(v)) bad.push((e.id || String(e.className) || e.tagName) + (p || '') + ' ' + k + ': ' + v.slice(0, 80)); } };
+    const walk = (e) => { if (skip(e)) return; n++; one(e); one(e, '::before'); one(e, '::after'); for (const c of e.children) walk(c); };
+    walk(document.body);
+    return { elements: n, offenders: bad.length, sample: bad.slice(0, 3) };
+  });
+  const light = await scan();
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  const dark = await scan();
+  ok('ink-bleed: no colour function html2canvas cannot parse in the light theme', light.elements > 100 && light.offenders === 0, JSON.stringify(light));
+  ok('ink-bleed: ... and none in the dark theme', dark.elements > 100 && dark.offenders === 0, JSON.stringify(dark));
+  await ctx.close();
+});
+
+// 3c. the ink effect with html2canvas: it can snapshot this page, and a click plays the ink to the end -------------------------
+// Needs html2canvas (the real one from the CDN, or the stand-in from SMOKE_ROUTES), so it is skipped when the CDN is unreachable.
+// With SMOKE_SHOTS=<folder> it also saves what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png),
+// which is how to see, for example, whether the Arabic text in the snapshot keeps its letters joined. The GitHub workflow uploads them.
+const SHOTS = process.env.SMOKE_SHOTS ? path.resolve(process.env.SMOKE_SHOTS) : null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const saveDataUrl = (name, url) => { if (SHOTS && url) fs.writeFileSync(path.join(SHOTS, name), Buffer.from(url.split(',')[1], 'base64')); };
+if (online || stubRoutes) await check('ink', async () => {
+  const eligible = (page) => page.evaluate(() => ({ webgl2: !!document.createElement('canvas').getContext('webgl2'), lowMem: !!(navigator.deviceMemory && navigator.deviceMemory <= 2), saveData: !!(navigator.connection && navigator.connection.saveData) }));
+  const waitSnapshot = async (page) => {
+    const h = await page.waitForFunction(() => { const s = window.InkBleed && window.InkBleed.status(); return s && (s.snapshot || s.broken || s.failures >= 2) ? s : null; }, null, { timeout: 40000, polling: 250 }).catch(() => null);
+    return h ? h.jsonValue() : page.evaluate(() => (window.InkBleed ? window.InkBleed.status() : 'InkBleed missing'));
+  };
+  const seen = [];
+  for (const lang of ['ar', 'en']) {
+    const { ctx, page, logs } = await open(ORIGIN, { pathname: BASE, lang, theme: 'light', keepShots: !!SHOTS });
+    const elig = await eligible(page);
+    if (!elig.webgl2 || elig.lowMem || elig.saveData) { note('ink-bleed: not checked on this machine (' + JSON.stringify(elig) + '), the page treats it as unable or unwilling to run the ink'); await ctx.close(); return; }
+    const st = await waitSnapshot(page);
+    const good = !!(st && st.snapshot && !st.broken && !st.failures);
+    seen.push({ lang, good, st: good ? 'ok' : st, logs: logs.filter((l) => /\[ink\]/.test(l)) });
+    if (good) {
+      if (SHOTS) saveDataUrl(`snapshot-${lang}-dark.png`, await page.evaluate(() => (window.__h2cShots || []).slice(-1)[0] || null));   // light page -> the snapshot is of the DARK theme
+      if (lang === 'ar') {                                                                   // play it once, in the site's main language
+        await page.click('#theme-toggle');
+        const started = await page.waitForFunction(() => document.documentElement.classList.contains('fx-ink-run'), null, { timeout: 2000 }).then(() => true).catch(() => false);
+        let frame = 0;
+        for (const wait of [300, 450]) {                                                     // two frames while the ink is moving (timing is approximate)
+          if (!SHOTS || !(await page.evaluate(() => document.documentElement.classList.contains('fx-ink-run')))) break;
+          await page.waitForTimeout(wait);
+          fs.writeFileSync(path.join(SHOTS, `ink-ar-frame${++frame}.png`), await page.screenshot());
+        }
+        await page.waitForFunction(() => !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(document.documentElement.className), null, { timeout: 9000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const end = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), cls: document.documentElement.className, stored: localStorage.getItem('site_theme'), overlay: !!(document.getElementById('fx-ink') && document.getElementById('fx-ink').classList.contains('is-active')) }));
+        ok('ink-bleed: a click plays the ink to the end, lands on the other theme, leaves nothing behind and logs no errors',
+          started && end.dark && end.stored === 'dark' && !/fx-ink-run|fx-no-trans|fx-theme-fade/.test(end.cls) && !end.overlay && logs.length === 0, JSON.stringify({ started, end, logs }));
+      }
+    }
+    await ctx.close();
+  }
+  ok('ink-bleed: html2canvas takes a usable snapshot of the page in Arabic and in English (so the ink is available, not silently falling back)', seen.length === 2 && seen.every((s) => s.good), JSON.stringify(seen));
+});
+
+// 4. phone width --------------------------------------------------------------------------------------------------------
+await check('phone', async () => {
+  for (const [name, p] of [['main', BASE], ['world', BASE + 'world/']]) {
+    const { ctx, page } = await open(ORIGIN, { pathname: p, viewport: { width: 390, height: 844 }, touch: true, lang: 'en', theme: 'dark' });
+    await page.waitForTimeout(700);
+    const w = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, ctrl: [...document.querySelectorAll('button, a.sw-topcta')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1); }).length }));
+    ok(`phone (390px): ${name} page has no sideways scroll and no control off-screen`, w.over <= 0 && w.ctrl === 0, JSON.stringify(w));
+    await ctx.close();
+  }
+});
+
+// 5. reduced motion -----------------------------------------------------------------------------------------------------
+await check('reduced', async () => {
+  const { ctx, page, logs } = await open(ORIGIN, { pathname: BASE, session: false, reduce: true });
+  await page.waitForTimeout(1200);
+  const s = await page.evaluate(() => ({ intro: document.documentElement.classList.contains('fx-intro'), gl: document.getElementById('hero-stage').classList.contains('fx-gl') }));
+  await page.click('#theme-toggle'); await page.waitForTimeout(600);
+  const t = await page.evaluate(() => ({ dark: document.documentElement.classList.contains('dark'), ink: !!(document.getElementById('fx-ink') && document.getElementById('fx-ink').classList.contains('is-active')) }));
+  ok('reduced motion: no intro, no 3D canvas, theme flips instantly without the ink animation', !s.intro && !s.gl && t.dark && !t.ink && logs.length === 0, JSON.stringify({ s, t, logs }));
+  await ctx.close();
+});
+
+// 6. the world page -----------------------------------------------------------------------------------------------------
+await check('world', async () => {
+  const { ctx, page, logs, failed } = await open(ORIGIN, { pathname: BASE + 'world/', lang: 'en' });
+  const st = await page.evaluate(() => ({ lang: document.documentElement.lang, dir: document.documentElement.dir, status: window.EissaWorld && window.EissaWorld.status(), dots: document.querySelectorAll('.sw-route__dot').length }));
+  ok('world: boots with 7 scenes in the site language (English here)', st.lang === 'en' && st.dir === 'ltr' && st.status && st.status.scenes === 7 && st.dots === 7, JSON.stringify(st));
+  await jump(page, 1e6); await page.waitForTimeout(700);
+  const end = await page.evaluate(() => ({ op: +document.querySelectorAll('.sw-copy')[6].style.opacity, primary: document.querySelector('.sw-btn--primary') && document.querySelector('.sw-btn--primary').href, gh: document.querySelector('.sw-btn--ghost') && document.querySelector('.sw-btn--ghost').href }));
+  ok('world: the last scene shows "back to the case study" and GitHub', end.op > 0.9 && end.primary === ORIGIN + BASE + '#red-stillness' && /github\.com\/Eissa89\/THE-RED-STILLNESS/.test(end.gh), JSON.stringify(end));
+  await jump(page, 0);
+  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.click('.world-lang')]); await page.waitForTimeout(400);
+  ok('world: the language button switches to Arabic (rtl) and keeps working', await page.evaluate(() => document.documentElement.lang === 'ar' && document.documentElement.dir === 'rtl' && !!window.EissaWorld));
+  ok('world: console clean and no failed local requests', logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
+  await ctx.close();
+});
+
+// 7. served from a sub-folder (GitHub Pages project sites live at /<repo>/) -------------------------------------------------
+if (!REMOTE) await check('subpath', async () => {
+  const sub = await serve('/eissa-card');
+  for (const p of ['/eissa-card/', '/eissa-card/world/']) {
+    const { ctx, page, failed, logs } = await open(sub.origin, { pathname: p });
+    await page.waitForTimeout(800);
+    ok(`sub-folder: ${p} loads with no failed requests or errors`, failed.length === 0 && logs.length === 0, JSON.stringify({ failed, logs }));
+    await ctx.close();
+  }
+  sub.server.close();
+});
+
+// 8. the world's text still equals the main page's strings ---------------------------------------------------------------------
+if (!REMOTE) await check('drift', async () => {
+  const js = fs.readFileSync(path.join(ROOT, 'world', 'world.js'), 'utf8');
+  const COPY = JSON.parse(js.match(/var COPY = (\{[\s\S]*?\n  \});/)[1]);
+  const found = {};
+  for (const ln of fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').split('\n')) { const m = ln.match(/^\s*"(rs\.[a-z0-9_]+)":\s*(".*"),?\s*$/); if (m) (found[m[1]] ||= []).push(JSON.parse(m[2])); }
+  const drift = [];
+  ['ar', 'en'].forEach((lang, li) => {
+    for (let i = 1; i <= 6; i++) { if (COPY[lang].chapters[i - 1].title !== found[`rs.s${i}_title`][li]) drift.push(`${lang} s${i} title`); if (COPY[lang].chapters[i - 1].body !== found[`rs.s${i}_desc`][li]) drift.push(`${lang} s${i} text`); }
+    if (COPY[lang].intro.body !== found['rs.overview'][li]) drift.push(`${lang} overview`);
+  });
+  ok('copy: world/world.js chapter text equals the rs.* strings in index.html' + (drift.length ? ' (update COPY in world.js)' : ''), drift.length === 0, drift.join(', '));
+});
+
+// ---------------------------------------------------------------- report
+if (local) local.server.close();
+await browser.close();
+const pass = results.filter((r) => r[0] === 'PASS').length;
+for (const [s, n, x] of results) console.log(`${s}  ${n}${x ? '\n        ↳ ' + x.slice(0, 600) : ''}`);
+console.log('\n' + info.join('\n'));
+console.log(`\n${pass}/${results.length} passed`);
+process.exit(pass === results.length ? 0 : 1);

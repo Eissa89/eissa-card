@@ -4,7 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
     <meta name="theme-color" content="#0a0a0c" id="theme-color-meta" />
-    <meta name="version" content="4.2.0" />
+    <!-- v5 boot: runs before first paint. Applies the saved theme/language (no light→dark flash) and decides whether the intro plays. -->
+    <script>
+      (function () {
+        var d = document.documentElement;
+        function pick(key, allowed, fallback) {
+          try { var v = localStorage.getItem(key); return allowed.indexOf(v) > -1 ? v : fallback; } catch (e) { return fallback; }
+        }
+        var theme = pick("site_theme", ["dark", "light"], "light");
+        var lang = pick("site_lang", ["ar", "en"], "ar");
+        if (theme === "dark") d.classList.add("dark");
+        d.lang = lang; d.dir = lang === "ar" ? "rtl" : "ltr";
+        var meta = document.getElementById("theme-color-meta");
+        if (meta) meta.setAttribute("content", theme === "dark" ? "#11100F" : "#FAF7F2");
+        var play = true;
+        try {
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches) play = false;
+          var c = navigator.connection;
+          if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ""))) play = false;
+          if (location.hash && location.hash !== "#" && location.hash !== "#hero") play = false;   // deep links skip the intro
+          if (sessionStorage.getItem("eissa_intro_v5")) play = false;                              // once per session
+        } catch (e) {}
+        window.EISSA_FX = { gsap: "https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js", intro: play };
+        if (play) {
+          d.classList.add("fx-intro");
+          var l = document.createElement("link"); l.rel = "preload"; l.as = "image"; l.type = "image/webp"; l.href = "assets/img/intro/01.webp";
+          document.head.appendChild(l);
+          // Warm up DNS+TLS for the GSAP host without a load-blocking fetch (a <link rel=preload> would hold up window "load" if the CDN is slow).
+          var g = document.createElement("link"); g.rel = "preconnect"; g.href = "https://cdnjs.cloudflare.com"; g.crossOrigin = "anonymous";
+          document.head.appendChild(g);
+        }
+      })();
+    </script>
+    <meta name="version" content="5.0.0" />
 
     <!-- الرابط المعياري Canonical Link -->
     <link rel="canonical" href="https://eissa89.github.io/eissa-card/" />
@@ -20,9 +52,10 @@
     <meta property="og:url" content="https://eissa89.github.io/eissa-card/" />
     <meta property="og:title" content="EISSA 89 — FRONTEND DEVELOPER" />
     <meta property="og:description" content="أبني الأفكار إلى تجارب واقعية. أبدأ من فكرة، أبنيها، أختبرها، وأغيرها عندما يثبت التنفيذ أنها تحتاج إلى ذلك." />
-    <meta property="og:image" content="https://eissa89.github.io/eissa-card/1000081078.png" />
+    <meta property="og:image" content="https://eissa89.github.io/eissa-card/assets/img/share-1200x630.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="1500" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="EISSA 89 — Eissa Mohammed" />
 
     <!-- Twitter Cards -->
@@ -30,7 +63,7 @@
     <meta name="twitter:url" content="https://eissa89.github.io/eissa-card/" />
     <meta name="twitter:title" content="EISSA 89 — FRONTEND DEVELOPER" />
     <meta name="twitter:description" content="أبني الأفكار إلى تجارب واقعية. أبدأ من فكرة، أبنيها، أختبرها، وأغيرها عندما يثبت التنفيذ أنها تحتاج إلى ذلك." />
-    <meta name="twitter:image" content="https://eissa89.github.io/eissa-card/1000081078.png" />
+    <meta name="twitter:image" content="https://eissa89.github.io/eissa-card/assets/img/share-1200x630.jpg" />
 
     <!-- أيقونة الموقع -->
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%23f0b429'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='50' font-weight='bold' fill='%23171008'>ع</text></svg>" />
@@ -783,8 +816,16 @@
 
       @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(200, 90, 50, 0.4); } 50% { box-shadow: 0 0 0 8px transparent; } }
 </style>
+    <link rel="stylesheet" href="assets/fx/fx.css" />
   </head>
   <body>
+    <!-- v5: intro overlay. Hidden unless <html class="fx-intro">; the frames are injected by assets/fx/preloader.js. -->
+    <div class="fx-intro-root" id="fx-intro" data-html2canvas-ignore="true">
+      <div class="fx-intro-bg" aria-hidden="true"></div>
+      <div class="fx-intro-stack" aria-hidden="true"></div>
+      <button type="button" class="fx-skip" id="fx-skip"><span lang="en">Skip intro</span><span lang="ar">تخطَّ المقدمة</span></button>
+    </div>
+
     <!-- Skip Link -->
     <a class="sr-only" href="#main-content" data-i18n="skip">تجاوز إلى المحتوى الرئيسي</a>
 
@@ -799,7 +840,7 @@
       <div class="container header-inner">
         <a class="brand" href="#hero" aria-label="الصفحة الرئيسية لعيسى محمد">
           <span class="brand-mark">
-            <img src="1000081078.png" alt="عيسى محمد" width="40" height="40" loading="eager" />
+            <img src="assets/img/avatar-192.webp" alt="عيسى محمد" width="40" height="40" loading="eager" decoding="async" />
           </span>
           <span class="brand-name">EISSA / STUDIO</span>
         </a>
@@ -845,7 +886,9 @@
     <!-- المحتوى الرئيسي -->
     <main id="main-content">
 
-      <!-- قسم الرئيسية Hero -->
+      <!-- قسم الرئيسية Hero (v5: wrapped in .hero-stage, which hosts the Three.js dot field behind the content) -->
+      <div class="hero-stage" id="hero-stage">
+      <canvas class="fx-hero-canvas" id="fx-hero-canvas" aria-hidden="true"></canvas>
       <section class="container hero" id="hero">
         <div class="hero-copy">
           <p class="hero-name">EISSA 89</p>
@@ -884,7 +927,7 @@
           <div class="art-back"></div>
           <div class="art-card">
             <picture>
-              <source srcset="1000081078.png" type="image/png" />
+              <source srcset="assets/img/hero-portrait-600.webp 600w, assets/img/hero-portrait-900.webp 900w" sizes="(max-width: 900px) calc(100vw - 40px), 480px" type="image/webp" />
               <img src="1000081078.png" alt="عيسى محمد — EISSA 89" class="hero-portrait-img" width="1200" height="1500" loading="eager" fetchpriority="high" />
             </picture>
             <div class="hero-portrait-overlay"></div>
@@ -896,6 +939,7 @@
           </div>
         </div>
       </section>
+      </div><!-- /.hero-stage -->
 
       <!-- FEATURED PROJECT #1 — THE RED STILLNESS (FLAGSHIP CASE STUDY) -->
       <section class="band section" id="red-stillness">
@@ -905,6 +949,7 @@
               <p class="section-kicker" data-i18n="rs.kicker">FLAGSHIP CASE STUDY — 01</p>
               <h2 class="section-title" data-i18n="rs.title">THE RED STILLNESS</h2>
               <p style="color: var(--accent); font: 700 16px var(--font-mono); margin-top: 8px;" data-i18n="rs.subtitle">الهدوء القرمزي — Dangerous Calm Before A Storm</p>
+              <p style="margin: 18px 0 0;"><a class="outline-button fx-world-cta" href="world/" data-i18n="rs.world_cta">ادخل العالم ✦</a></p>
             </div>
             <div style="display: flex; gap: 12px; align-items: center;">
               <a class="primary-button" href="https://github.com/Eissa89/THE-RED-STILLNESS" target="_blank" rel="noopener noreferrer">
@@ -1368,7 +1413,7 @@
         <button class="close" type="button" id="resume-modal-close" aria-label="إغلاق النافذة">×</button>
         <div id="resume-export-target" style="padding:16px; background:var(--panel);">
           <div style="display:flex; align-items:center; gap:16px; margin-bottom:16px;">
-            <img src="1000081078.png" alt="عيسى محمد" style="width:64px; height:64px; border-radius:16px; object-fit:cover;" width="64" height="64" />
+            <img src="assets/img/avatar-192.webp" alt="عيسى محمد" style="width:64px; height:64px; border-radius:16px; object-fit:cover;" width="64" height="64" loading="lazy" decoding="async" />
             <div>
               <h2 id="resume-title" style="margin:0; font-size:24px;" data-i18n="profile.name">عيسى محمد</h2>
               <p style="color:var(--lime); font-weight:700; margin:2px 0 0;" data-i18n="profile.role_en">Frontend Developer</p>
@@ -1503,7 +1548,7 @@
               display: "standalone",
               background_color: "#0a0a0c",
               theme_color: "#0a0a0c",
-              icons: [{ src: "1000081078.png", sizes: "192x192", type: "image/png" }]
+              icons: [{ src: new URL("assets/img/icon-192.png", document.baseURI).href, sizes: "192x192", type: "image/png" }]
             };
             const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
             const manifestURL = URL.createObjectURL(manifestBlob);
@@ -1669,6 +1714,7 @@
     "rs.s6_num": "٠٦ — النتيجة",
     "rs.s6_title": "النتيجة النهائية",
     "rs.subtitle": "الهدوء القرمزي — Dangerous Calm Before A Storm",
+    "rs.world_cta": "ادخل العالم ✦",
     "rs.title": "THE RED STILLNESS",
     "skip": "تجاوز إلى المحتوى الرئيسي",
     "sw.experiments_label": "تجارب تفاعلية",
@@ -1849,6 +1895,7 @@
     "rs.s6_num": "06 — THE RESULT",
     "rs.s6_title": "The Outcome",
     "rs.subtitle": "Crimson Calm — Dangerous Calm Before A Storm",
+    "rs.world_cta": "Enter the world ✦",
     "rs.title": "THE RED STILLNESS",
     "skip": "Skip to main content",
     "sw.experiments_label": "INTERACTIVE EXPERIMENTS",
@@ -2037,8 +2084,11 @@
           document.documentElement.classList.toggle("dark", isDark);
           document.getElementById("theme-toggle").textContent = isDark ? "☼" : "◐";
           document.getElementById("theme-color-meta").setAttribute("content", isDark ? "#11100F" : "#FAF7F2");
+          window.dispatchEvent(new CustomEvent("eissa:themechange", { detail: { theme } })); // v5: hero dots re-read --accent
         }
         document.getElementById("theme-toggle").addEventListener("click", () => {
+          // v5: ink-bleed transition (assets/fx/ink-bleed.js). If it is missing or declines, fall back to the plain switch.
+          if (window.InkBleed && window.InkBleed.toggle({ theme: currentTheme, origin: document.getElementById("theme-toggle"), apply: setTheme })) return;
           setTheme(currentTheme === "dark" ? "light" : "dark");
         });
 
@@ -2529,6 +2579,11 @@
 
       })();
     </script>
+
+    <!-- v5 effects: each one is optional and fails soft (see docs/NOTES.md) -->
+    <script src="assets/fx/preloader.js" defer onerror="document.documentElement.classList.remove('fx-intro')"></script>
+    <script src="assets/fx/ink-bleed.js" defer></script>
+    <script src="assets/fx/hero-3d.js" defer></script>
   </body>
 </html>
 

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>THE RED STILLNESS — EISSA / STUDIO</title>
+    <meta name="description" content="الهدوء القرمزي — رحلة بالتمرير عبر دراسة الحالة · The Red Stillness — a scroll-through of the case study." />
+    <meta name="theme-color" content="#0d0a09" />
+    <meta name="color-scheme" content="dark" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://eissa89.github.io/eissa-card/world/" />
+    <meta property="og:title" content="THE RED STILLNESS — EISSA / STUDIO" />
+    <meta property="og:description" content="الهدوء القرمزي — رحلة بالتمرير عبر دراسة الحالة · a scroll-through of the case study." />
+    <meta property="og:image" content="https://eissa89.github.io/eissa-card/1000081078.png" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='50' fill='%23f0b429'/><text x='50%' y='55%' dominant-baseline='middle' text-anchor='middle' font-size='50' font-weight='bold' fill='%23171008'>ع</text></svg>" />
+    <link rel="apple-touch-icon" href="../assets/img/icon-192.png" />
+
+    <!-- Language: ?lang= wins, then the site's own setting (site_lang), then Arabic. Runs before first paint. -->
+    <script>
+      (function () {
+        var d = document.documentElement, lang = "ar", q = null, s = null;
+        try { q = new URLSearchParams(location.search).get("lang"); } catch (e) {}
+        try { s = localStorage.getItem("site_lang"); } catch (e) {}
+        if (q === "ar" || q === "en") lang = q;
+        else if (s === "en" || s === "ar") lang = s;
+        d.lang = lang;
+        d.dir = lang === "ar" ? "rtl" : "ltr";
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Amiri:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="world.css" />
+    <link rel="preload" as="image" href="assets/scene-0.webp" type="image/webp" fetchpriority="high" />
+    <script src="scrub-engine.js" defer></script>
+    <script src="world.js" defer></script>
+  </head>
+  <body>
+    <div id="top"></div>
+    <div id="world"></div>
+
+    <!-- Shown only if the engine cannot start (script blocked/failed) or JavaScript is off. -->
+    <div class="world-fallback" id="world-fallback" hidden>
+      <p lang="ar" dir="rtl">تعذّر تشغيل التجربة التفاعلية. <a href="../#red-stillness">العودة إلى دراسة الحالة</a></p>
+      <p lang="en" dir="ltr">The interactive scroll could not start. <a href="../#red-stillness">Back to the case study</a></p>
+    </div>
+    <noscript>
+      <style>#world-fallback { display: grid !important; }</style>
+    </noscript>
+  </body>
+</html>
