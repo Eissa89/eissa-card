@@ -14,9 +14,7 @@ name: smoke
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    branches: ['tmp/ci-shots-probe']
     inputs:
       url:
         description: "Optional: test a deployed site instead of the repo files, e.g. https://eissa89.github.io/eissa-card/"
@@ -46,7 +44,7 @@ jobs:
 
       - name: Smoke test
         env:
-          TEST_URL: ${{ github.event.inputs.url }}
+          TEST_URL: ''
           SMOKE_SHOTS: smoke-shots
         run: |
           if [ -n "$TEST_URL" ]; then
@@ -55,11 +53,11 @@ jobs:
             node tests/smoke.mjs
           fi
 
-      - name: Keep the screenshots
+      - name: Print the screenshots into the log (temporary probe)
         if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: smoke-shots
-          path: smoke-shots/
-          if-no-files-found: ignore
-          retention-days: 14
+        run: |
+          for f in smoke-shots/*.png; do
+            echo "BEGIN-SHOT $(basename "$f")"
+            base64 -w 200 "$f"
+            echo "END-SHOT $(basename "$f")"
+          done
