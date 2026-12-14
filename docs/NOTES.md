@@ -72,9 +72,17 @@ The language switch needed no change: the boot script and `world/` both read the
   paints text that has a non-zero letter-spacing one character at a time, and a letter drawn alone cannot join its neighbours. So
   `prepareClone()` zeroes the tracking on Arabic-bearing elements in the snapshot clone only (`untrackArabic()`); the live page is
   untouched. Measured on your page at 768–1440 px: no element or page height changes, and the width of a few short labels moves by
-  at most about 10 px for the 1.4 s the snapshot is on screen. Latin text is left alone. This is a precaution derived from how the
-  library paints spaced text; I could not run the real library to see the broken version, so if Arabic headings ever look odd
-  *during* the ink (and fine after it), that function is where to look.
+  at most about 10 px for the 1.4 s the snapshot is on screen. Latin text is left alone. The screenshots from the first GitHub run
+  with the real library (headline, menu, body text and the small kickers) show the Arabic with its letters joined. I have not looked
+  at the version without this fix, so I cannot say how much it matters; if Arabic headings ever look odd *during* the ink (and fine
+  after it), `untrackArabic()` is where to look.
+* **Pills (a dot and a text in a rounded box):** html2canvas 1.4 paints every block-level box before any inline-level box. An
+  `inline-flex` box with its own background whose children are flex items (block-level) is therefore painted children first,
+  background last, and comes out *empty*. In the same screenshots the "FRONTEND DEVELOPER" badge under your name did exactly that.
+  `prepareClone()` now gives such boxes `position: relative` in the snapshot clone only (`liftInlineBoxes()`), which makes the
+  library paint each box as a unit and moves nothing. On your page that one badge is the only box built this way, at every width and
+  in both languages and themes. If you add another badge made of an inline-flex box with a dot or icon *element* and a text *element*
+  inside, nothing needs to be done: the same function covers it, and the smoke test (§9) fails if a pill ever comes out empty.
 * **Cost to know about:** after the page loads (and the intro is done) the script loads html2canvas from the CDN when the browser
   is idle and takes a snapshot, so the first click is already ink. Every visitor who is eligible pays for that, including those who
   never touch the toggle. Visitors with reduced motion, Save-Data or a low-memory device (≤ 2 GB) never download it: for them the
@@ -169,12 +177,12 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 
 | Suite | Checks | Covers |
 |-------|--------|--------|
-| ink-bleed | 35 | snapshot, shader run, final theme/glyph/`theme-color`, double click, reduced motion, tier fallbacks, phone, Arabic letter-spacing zeroed in the clone only, and the opt-in `PREWARM = "intent"` mode (nothing downloaded until hover/click, then ink) |
+| ink-bleed | 43 | snapshot, shader run, final theme/glyph/`theme-color`, double click, reduced motion, tier fallbacks, phone, Arabic letter-spacing zeroed in the clone only, inline pills lifted in the clone only (and only the right ones), the smoke test's pill measurement working both ways, and the opt-in `PREWARM = "intent"` mode (nothing downloaded until hover/click, then ink) |
 | intro | 54 | lifecycle, scroll lock/`inert`, five skip methods, GSAP blocked/late, reduced motion, Save-Data, deep links, failsafes, phone, EN/dark |
 | hero | 72 | gating, render-on-demand, off-screen/hidden-tab pause, theme re-colour, context loss, resize, static fallback |
 | world | 64 | 7 scenes in AR and EN, RTL mirroring, counters, last-scene buttons, language switch, real video clips, phone, no-JS and old-browser fallbacks |
 | whole page | 84 | original vs new side by side in 7 viewport/theme/language combinations (layout identical; the only visible differences are the new button and the dots), theme and language switching, CDNs blocked, main ↔ world round trip, request weight, no colour function html2canvas cannot parse |
-| `tests/smoke.mjs` | 22 (24 when the libraries can be loaded) | the version you can run yourself (§9); I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, or when the share image is missing, over 300 KB or not the declared size |
+| `tests/smoke.mjs` | 22 (25 when the libraries can be loaded) | the version you can run yourself (§9); I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, or when the share image is missing, over 300 KB or not the declared size (the pill check can only fail with the real html2canvas, so on GitHub) |
 
 **Not checked — please do these yourself:**
 
@@ -226,8 +234,9 @@ code 0 = all passed.
 **On GitHub:** `.github/workflows/smoke.yml` runs it on every push to `main` and on every pull request (Actions tab; green tick or red
 cross next to the commit). GitHub's runners have internet, so *that* run uses the real GSAP, html2canvas and Three.js, which I could
 not do here. It also has a "Run workflow" button that asks for a URL, so you can test the live site from a phone after a deploy.
-When the libraries load, two more checks run: html2canvas can snapshot the page in Arabic and in English (so the ink is really
-available, not silently falling back), and a click plays the ink to the end. Every run also keeps screenshots for 14 days (run page,
+When the libraries load, three more checks run: html2canvas can snapshot the page in Arabic and in English (so the ink is really
+available, not silently falling back), a click plays the ink to the end, and the pills keep their dot and text in the snapshot
+(§4.1). Every run also keeps screenshots for 14 days (run page,
 *Artifacts*, `smoke-shots`): what html2canvas drew (`snapshot-*.png`) and two frames of the ink in flight (`ink-ar-frame*.png`).
 Open them after any CSS change; they are the quickest way to see how the effect looks with the real libraries.
 It never blocks Pages from publishing. To turn it off, delete the file. I could check the file's YAML but could not run the workflow

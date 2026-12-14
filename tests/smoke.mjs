@@ -17,9 +17,10 @@
    reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
    the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings.
 
-   With the libraries available there is one more check (24 instead of 22): html2canvas can snapshot the page in Arabic and English
-   and a click plays the ink to the end. Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames
-   of the ink in flight (ink-*.png); the GitHub workflow uploads them.
+   With the libraries available there are three more checks (25 instead of 22): html2canvas can snapshot the page in Arabic and English,
+   a click plays the ink to the end, and the pills (dot + text inside a rounded box) still show their contents in the snapshot.
+   Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png);
+   the GitHub workflow uploads them.
 
    Exit code 0 = all passed. Optional env: SMOKE_ROUTES=<module exporting async (context) => {...}> to stub network routes. */
 import http from 'node:http';
@@ -81,10 +82,10 @@ const NOISE = online || stubRoutes ? /GPU stall|Too many active WebGL/ : /Failed
 const isNoise = (m) => NOISE.test(m.text()) || (/Failed to load resource/.test(m.text()) && /fonts\.(googleapis|gstatic)\.com/.test((m.location() || {}).url || ''));
 
 async function open(origin, o = {}) {
-  const { pathname = '', theme = 'light', lang = 'ar', session = true, viewport = { width: 1280, height: 800 }, touch = false, reduce = false, keepShots = false } = o;
+  const { pathname = '', theme = 'light', lang = 'ar', session = true, viewport = { width: 1280, height: 800 }, touch = false, reduce = false, watchInk = false, keepImages = false } = o;
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, reducedMotion: reduce ? 'reduce' : 'no-preference' });
   if (stubRoutes) await stubRoutes(ctx);
-  if (keepShots) await ctx.addInitScript(keepH2cShots);
+  if (watchInk) await ctx.addInitScript(watchH2c, { keepImages });
   if (!REMOTE) await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());     // fonts do not matter for these checks and slow them down
   await ctx.addInitScript(({ theme, lang, session }) => {
     window.__introDone = 0; window.addEventListener('eissa:intro-done', () => { window.__introDone = Math.round(performance.now()); });
@@ -98,16 +99,62 @@ async function open(origin, o = {}) {
   await page.goto(origin + pathname, { waitUntil: 'load' });
   return { ctx, page, logs, failed };
 }
-// Test-side only: wraps window.html2canvas so the canvases it returns can be saved as PNGs (the page frees them once uploaded to the GPU).
-const keepH2cShots = () => {
+// Test-side only: wraps window.html2canvas to look at the canvas it returns (the page frees it once it is uploaded to the GPU).
+//  - every "pill" is checked: an inline-flex / inline-block box with block-level children (a dot and a text in a rounded box).
+//    html2canvas 1.4 paints block-level boxes before inline-level ones, so such a box can come out EMPTY (its background painted over
+//    its children); the page lifts them in the clone to prevent that. For each child that shows something (text or a background)
+//    the snapshot must differ from the pill's own background where the child is.
+//  - with keepImages the last two canvases are kept as PNG data URLs, to be saved as screenshots.
+const watchH2c = (arg) => {
+  if (window !== window.top) return;
+  const INLINE_BOX = /^inline-(flex|block|grid|table)$/, INLINE_LEVEL = /^(inline|none|contents)/;
+  const label = (e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : '');
+  const measurePills = (canvas, o) => {
+    // read from a scratch copy: many getImageData calls on the library's own canvas make Chrome log a console warning
+    const scratch = document.createElement('canvas'); scratch.width = canvas.width; scratch.height = canvas.height;
+    const g = scratch.getContext('2d', { willReadFrequently: true }), pills = [];
+    g.drawImage(canvas, 0, 0);
+    const toCanvas = (r) => [(r.left + window.pageXOffset - o.x) * o.scale, (r.top + window.pageYOffset - o.y) * o.scale, r.width * o.scale, r.height * o.scale];
+    const px = (x, y) => g.getImageData(Math.round(x), Math.round(y), 1, 1).data;
+    for (const box of document.body.querySelectorAll('*')) {
+      if (!box.firstElementChild || !INLINE_BOX.test(getComputedStyle(box).display) || box.closest('[data-html2canvas-ignore]')) continue;
+      const cs = getComputedStyle(box), r = box.getBoundingClientRect();
+      const [bx, by, bw, bh] = toCanvas(r);
+      if (bw < 8 || bh < 8 || by < 0 || by + bh > canvas.height || bx < 0 || bx + bw > canvas.width) continue;       // not (entirely) inside the captured region
+      const padL = parseFloat(cs.paddingLeft), padT = parseFloat(cs.paddingTop);
+      let sample;                                                                                              // a pixel of the pill's own background
+      if (padL >= 6) sample = px(bx + 4 * o.scale, by + bh / 2); else if (padT >= 6) sample = px(bx + bw / 2, by + 4 * o.scale); else continue;
+      const kids = [], hidden = [];
+      for (const d of box.querySelectorAll('*')) {
+        const dcs = getComputedStyle(d);
+        if (INLINE_LEVEL.test(dcs.display)) continue;
+        const shows = !!d.textContent.trim() || !/rgba\(.*,\s*0\)$|^transparent$/.test(dcs.backgroundColor) || dcs.backgroundImage !== 'none';
+        const [x, y, w, h] = toCanvas(d.getBoundingClientRect());
+        if (!shows || w < 3 || h < 3) continue;
+        const data = g.getImageData(Math.max(0, Math.round(x)), Math.max(0, Math.round(y)), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))).data;
+        let diff = 0, n = 0;
+        for (let i = 0; i < data.length; i += 4, n++) if (Math.max(Math.abs(data[i] - sample[0]), Math.abs(data[i + 1] - sample[1]), Math.abs(data[i + 2] - sample[2])) > 28) diff++;
+        const frac = Math.round((diff / n) * 1000) / 1000;
+        kids.push(label(d) + ' ' + frac);
+        if (frac < 0.02) hidden.push(label(d));
+      }
+      if (kids.length) pills.push({ box: label(box), kids, hidden });
+    }
+    scratch.width = scratch.height = 0;
+    return pills;
+  };
   let wrapped;
   Object.defineProperty(window, 'html2canvas', {
     configurable: true,
     get() { return wrapped; },
     set(fn) {
       if (typeof fn !== 'function') { wrapped = fn; return; }
-      wrapped = Object.assign(function () {
-        return fn.apply(this, arguments).then((c) => { try { window.__h2cShots = (window.__h2cShots || []).concat(c.toDataURL('image/png')).slice(-2); } catch (e) { /* tainted canvas */ } return c; });
+      wrapped = Object.assign(function (el, o) {
+        return fn.apply(this, arguments).then((c) => {
+          try { window.__h2cPills = measurePills(c, o); } catch (e) { window.__h2cPills = { error: String(e && e.message || e) }; }
+          if (arg && arg.keepImages) { try { window.__h2cShots = (window.__h2cShots || []).concat(c.toDataURL('image/png')).slice(-2); } catch (e) { /* tainted canvas */ } }
+          return c;
+        });
       }, fn);
     }
   });
@@ -266,12 +313,12 @@ if (online || stubRoutes) await check('ink', async () => {
   };
   const seen = [];
   for (const lang of ['ar', 'en']) {
-    const { ctx, page, logs } = await open(ORIGIN, { pathname: BASE, lang, theme: 'light', keepShots: !!SHOTS });
+    const { ctx, page, logs } = await open(ORIGIN, { pathname: BASE, lang, theme: 'light', watchInk: true, keepImages: !!SHOTS });
     const elig = await eligible(page);
     if (!elig.webgl2 || elig.lowMem || elig.saveData) { note('ink-bleed: not checked on this machine (' + JSON.stringify(elig) + '), the page treats it as unable or unwilling to run the ink'); await ctx.close(); return; }
     const st = await waitSnapshot(page);
     const good = !!(st && st.snapshot && !st.broken && !st.failures);
-    seen.push({ lang, good, st: good ? 'ok' : st, logs: logs.filter((l) => /\[ink\]/.test(l)) });
+    seen.push({ lang, good, st: good ? 'ok' : st, logs: logs.filter((l) => /\[ink\]/.test(l)), pills: good ? await page.evaluate(() => window.__h2cPills || null) : null });
     if (good) {
       if (SHOTS) saveDataUrl(`snapshot-${lang}-dark.png`, await page.evaluate(() => (window.__h2cShots || []).slice(-1)[0] || null));   // light page -> the snapshot is of the DARK theme
       if (lang === 'ar') {                                                                   // play it once, in the site's main language
@@ -293,6 +340,14 @@ if (online || stubRoutes) await check('ink', async () => {
     await ctx.close();
   }
   ok('ink-bleed: html2canvas takes a usable snapshot of the page in Arabic and in English (so the ink is available, not silently falling back)', seen.length === 2 && seen.every((s) => s.good), JSON.stringify(seen));
+  if (stubRoutes) note('ink-bleed: the "pills keep their contents" check needs the real html2canvas, so it is skipped with stand-ins');
+  else {
+    const measured = seen.filter((s) => Array.isArray(s.pills));
+    if (measured.length < seen.length) note('ink-bleed: could not measure the pills in the snapshot (' + JSON.stringify(seen.map((s) => s.pills)) + ')');
+    ok('ink-bleed: pills (a dot and a text in a rounded box) keep their contents in the snapshot instead of coming out empty', measured.every((s) => s.pills.every((p) => p.hidden.length === 0)), JSON.stringify(measured.map((s) => ({ lang: s.lang, pills: s.pills }))));
+    // what was measured: per child, the share of its pixels that differ from the pill's own background (0.02 or more counts as "shows something")
+    note('ink-bleed: pills looked at in the snapshot — ' + measured.map((s) => s.lang + ': ' + (s.pills.map((p) => p.box + ' [' + p.kids.join(', ') + ']').join('; ') || 'none inside the captured area (nothing to check)')).join(' | '));
+  }
 });
 
 // 4. phone width --------------------------------------------------------------------------------------------------------

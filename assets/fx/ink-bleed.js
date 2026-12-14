@@ -378,6 +378,32 @@
       bakeHeroFilter(doc);
     } catch (e) { /* cosmetic only */ }
     try { untrackArabic(doc); } catch (e) { /* cosmetic only */ }
+    try { liftInlineBoxes(doc); } catch (e) { /* cosmetic only */ }
+  }
+  // html2canvas 1.4.x paints every block-level box of a stacking context before any inline-level box. A pill that is an
+  // inline-flex / inline-block container with its own background and block-level children (flex items are block-level) is
+  // therefore painted children first and background last, and comes out EMPTY in the snapshot (the "FRONTEND DEVELOPER" badge
+  // did). A positioned box is painted as a unit (own background first, then its children), and `position: relative` without
+  // offsets moves nothing, so the CLONE gets it on such containers. Left alone: containers that are positioned already, have a
+  // z-index, or hold a positioned descendant (that could change what the descendant is positioned against).
+  var PILL = /^inline-(flex|block|grid|table)$/, INLINE_LEVEL = /^(inline|none|contents)/;
+  function liftInlineBoxes(doc) {
+    var win = doc.defaultView, all, i, j, el, cs, kids, block, clean, k;
+    if (!win || !win.getComputedStyle || !doc.body) return;
+    all = doc.body.querySelectorAll("*");
+    for (i = 0; i < all.length; i++) {
+      el = all[i];
+      if (!el.firstElementChild) continue;
+      cs = win.getComputedStyle(el);
+      if (!PILL.test(cs.display) || cs.position !== "static" || cs.zIndex !== "auto") continue;
+      kids = el.querySelectorAll("*"); block = false; clean = true;
+      for (j = 0; j < kids.length && clean; j++) {
+        k = win.getComputedStyle(kids[j]);
+        if (k.position !== "static") clean = false;
+        else if (!INLINE_LEVEL.test(k.display)) block = true;
+      }
+      if (block && clean) el.style.setProperty("position", "relative");
+    }
   }
   // html2canvas 1.4.x paints text that has a non-zero letter-spacing one character at a time, which un-joins Arabic letters
   // (and the page tracks its Arabic kickers/headings). Zero the tracking on Arabic-bearing elements in the CLONE only, so the
