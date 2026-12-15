@@ -14,7 +14,7 @@ do not want motion.
 | 1 | Ink-bleed theme switch | `ink-bleed-theme-changer` | Click the theme button: the other theme spreads out of the button like ink on wet paper (WebGL2). View Transition circle reveal, then CSS cross-fade, when WebGL2, snapshots or motion are unavailable. |
 | 2 | Image preloader | `next-timeline-scale` | A short GSAP intro: the owner's own portraits stack in, fly into the hero card, the overlay lifts. Once per tab session, skippable. |
 | 3 | Three.js hero | Three.js skills | A calm field of dots behind the hero that ripples around the pointer ("the red stillness"). Colour comes from the live `--accent`. |
-| 4 | Scroll-world shell | `scroll-world` | `/world/` — a scroll-scrubbed tour of THE RED STILLNESS case study: a title card plus six chapters (seven scenes). Runs on placeholder stills now; real clips drop in later by editing one config block. |
+| 4 | Scroll-world shell | `scroll-world` | `/world/` — a scroll-scrubbed tour of THE RED STILLNESS case study: a title card plus six chapters (seven scenes). Plays seven scroll-scrubbed clips (a desktop version and a cropped phone version of each, rendered by `tools/world-clips/`); other footage can replace them under the same file names. |
 
 Supporting work ("suggest more"): saved theme/language applied before first paint, WebP hero and avatar, a correct square PWA icon,
 a skip-intro control, a smoke test that ships in the repo.
@@ -45,9 +45,10 @@ assets/fx/ink-bleed.js          WebGL2 ink transition + View Transition / CSS fa
 assets/fx/hero-3d.js            Three.js dot field (lazy, render-on-demand)
 assets/img/                     hero-portrait-600.webp, hero-portrait-900.webp, avatar-192.webp, icon-192.png, intro/01..09.webp
 world/                          index.html, world.css, world.js (config + glue), scrub-engine.js (vendored, unmodified),
-                                assets/scene-0..6.webp (placeholder stills)
+                                assets/scene-0..6.webp + scene-0..6-m.webp (posters), assets/vid/ (7 desktop + 7 phone clips)
+tools/world-clips/              renders and encodes those clips, and measures them (README inside)
 docs/SPEC.md, docs/NOTES.md     this file; what changed, how to tune, what was and was not verified
-tests/smoke.mjs                 browser smoke test (21 checks)
+tests/smoke.mjs                 browser smoke test (28 checks, 31 with the libraries)
 ```
 
 Changed from the first plan: the first-paint script is inline in `<head>` (it has to run before first paint, so there is no `boot.js`),
@@ -92,7 +93,7 @@ Verification levels, reported honestly in `NOTES.md`:
 | 2 | Theme toggle: ink spreads from the button in ≤ 1.6 s (1.4 s), ends on the correct theme, persists, works in AR and EN, and double-clicking ends in the right theme. | Met in tests (stand-in html2canvas). |
 | 3 | Intro: plays at most once per session, can be skipped (button, Esc, Enter, click/tap, resize), never leaves the page inert, never plays under reduced motion, Save-Data or on deep links. | Met in tests; measured length 3.1–3.2 s. |
 | 4 | Hero dots: no console errors, zero GPU work when nothing moves, paused off-screen/hidden tab, static fallback for reduced motion and no-WebGL. | Met in tests (stand-in Three.js, software GL). By design the canvas rests about three quarters of the time (a self-dropping ripple is alive 3.6 s of every 11–19 s). |
-| 5 | `/world/`: scrolls through the scenes in AR and EN with placeholder stills; filling `CLIPS` / `CONNECTORS` in `world.js` is the only change needed for video. | Met; the clip path was exercised with small VP8/WebM files only. |
+| 5 | `/world/`: scrolls through the scenes in AR and EN; each scene scrubs a clip with the scroll (the desktop clip, or the cropped phone clip on phones), shows its poster until the clip is ready, and stays on posters for Save-Data / reduced motion. | Met; the shipped H.264 clips were scrubbed in headless Chromium at desktop and phone sizes, in AR and EN. Not tried on a real phone, Safari or Firefox. |
 | 6 | Hero image weight drops from 2.4 MB to < 120 KB; header/footer avatars from 2.4 MB to < 10 KB. | Met: 18 KB (600 w) / 55 KB (900 w); avatar 3.9 KB. First-visit same-origin bytes 2 502 KB → 292 KB. |
 
 ## 8. Decisions taken (defaults, easy to change)
@@ -100,7 +101,7 @@ Verification levels, reported honestly in `NOTES.md`:
 - Intro length (~3 s) and once-per-session rule → `assets/fx/preloader.js` constants.
 - Ink origin = centre of the theme button; duration 1.4 s → `ink-bleed.js` constants.
 - Hero ambient ripple every 11–19 s (so the canvas rests most of the time) → `hero-3d.js` constants; delete `scheduleAmbient(true)` to remove it.
-- `/world/` is dark-only by design (cinematic page); the portfolio keeps both themes. In Arabic the placeholder art is mirrored so the
+- `/world/` is dark-only by design (cinematic page); the portfolio keeps both themes. In Arabic the footage is mirrored so the
   subject sits opposite the text (`MIRROR_IN_RTL` in `world.js`).
 - PWA icon is a square face crop (the original declared a non-square 1200×1500 PNG as 192×192); the header/footer avatar keeps the original whole-portrait framing.
 - Whether to vendor GSAP / Three / html2canvas locally instead of the CDN: recommended for production, not done (`NOTES.md` §8).

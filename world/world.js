@@ -4,9 +4,11 @@
    Arabic / English copy, the site's language setting, the dark cinematic theme (world.css)
    and a way back to the portfolio.
 
-   PLACEHOLDER MODE: until real clips exist every scene is a still image that slowly
-   pushes in and dissolves into the next. To switch a scene to scroll-scrubbed video, fill in
-   the slots in section 1 below. Nothing else needs to change.
+   VIDEO: each scene plays a scroll-scrubbed clip (assets/vid/), with the first frame of the
+   clip as its poster. Phones get the middle strip of the same frames (the -m files). The clips
+   are rendered by tools/world-clips/ and can be swapped for other footage with the same file
+   names; the slots are in section 1 below. A scene without a clip falls back to a still that
+   slowly pushes in and dissolves into the next.
 
    The chapter copy is copied from the main page's own rs.* strings (index.html). If you
    reword them there, update COPY here too (section 2).
@@ -15,31 +17,54 @@
   "use strict";
 
   /* ======================================================================
-     1. VIDEO SLOTS — edit here when the real clips are ready
+     1. VIDEO SLOTS — the clips the page plays; edit here to swap in other footage
      ----------------------------------------------------------------------
      Scenes, in order: intro, s1 … s6 (the six chapters of the case study).
      Paths are relative to this /world/ folder. A scene left out stays a still;
      with everything empty the page is stills-only and downloads no video.
 
        CLIPS            one scroll-scrubbed clip per scene (desktop encode)
-       CLIPS_MOBILE     optional lighter phone encode per scene (720p, short GOP)
-       STILLS_MOBILE    optional 9:16 poster per scene for phones
+       CLIPS_MOBILE     optional lighter phone encode per scene (720 x 1284, short GOP)
+       STILLS_MOBILE    optional portrait poster per scene for phones
        CONNECTORS       optional fly-through clips BETWEEN scenes — 6 slots:
                         intro→s1, s1→s2, s2→s3, s3→s4, s4→s5, s5→s6
                         (null / missing = the two scenes simply dissolve)
        CONNECTORS_MOBILE  lighter phone versions, same slots
      ====================================================================== */
   var CLIPS = {
-    // intro: "assets/vid/intro.mp4",
-    // s1:    "assets/vid/s1.mp4",
+    intro: "assets/vid/intro.mp4",
+    s1: "assets/vid/s1.mp4",
+    s2: "assets/vid/s2.mp4",
+    s3: "assets/vid/s3.mp4",
+    s4: "assets/vid/s4.mp4",
+    s5: "assets/vid/s5.mp4",
+    s6: "assets/vid/s6.mp4"
   };
-  var CLIPS_MOBILE = {};
-  var STILLS_MOBILE = {};
+  // Phones: the middle strip of the same frames, so the subject stays centred and no second
+  // set of clips had to be made.
+  var CLIPS_MOBILE = {
+    intro: "assets/vid/intro-m.mp4",
+    s1: "assets/vid/s1-m.mp4",
+    s2: "assets/vid/s2-m.mp4",
+    s3: "assets/vid/s3-m.mp4",
+    s4: "assets/vid/s4-m.mp4",
+    s5: "assets/vid/s5-m.mp4",
+    s6: "assets/vid/s6-m.mp4"
+  };
+  var STILLS_MOBILE = {
+    intro: "assets/scene-0-m.webp",
+    s1: "assets/scene-1-m.webp",
+    s2: "assets/scene-2-m.webp",
+    s3: "assets/scene-3-m.webp",
+    s4: "assets/scene-4-m.webp",
+    s5: "assets/scene-5-m.webp",
+    s6: "assets/scene-6-m.webp"
+  };
   var CONNECTORS = [];
   var CONNECTORS_MOBILE = [];
 
-  // Arabic puts the text on the right, so the placeholder art is flipped to keep the subject on
-  // the opposite side. Turn off when the real clips already have the subject where you want it.
+  // Arabic puts the text on the right, so the art is flipped to keep the subject on the opposite
+  // side. Turn off if the footage you swap in already has the subject where you want it.
   var MIRROR_IN_RTL = true;
 
   /* The scenes: art + accent + pacing. `scroll` = viewport-heights of scrolling for that scene
@@ -333,6 +358,7 @@
         atmosphere: false,   // the dark theme paints its own backdrop
         diveScroll: 1.3,
         connScroll: 0.9,
+        crossfade: 0.08,
         sections: sections,
         connectors: saver ? [] : CONNECTORS,
         connectorsMobile: saver ? [] : CONNECTORS_MOBILE

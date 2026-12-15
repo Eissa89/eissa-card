@@ -132,19 +132,31 @@ The language switch needed no change: the boot script and `world/` both read the
 * `world/scrub-engine.js` is the scroll-world skill's engine, **vendored byte-for-byte** under a 13-line attribution header, so it
   can be replaced by a newer copy any time. Its licence was not stated in the archive: check the upstream terms before you
   redistribute it outside this site.
-* **Placeholder mode (today):** every scene is a still (`world/assets/scene-0..6.webp`, procedurally generated dark fields with
-  an ember glow, not photos) that slowly pushes in and dissolves into the next. No video is downloaded.
-* **Adding the real videos later** — edit only the config block at the top of `world/world.js`:
-  * `CLIPS = { intro: "assets/vid/intro.mp4", s1: "assets/vid/s1.mp4", … s6 }` one scrubbed clip per scene (any subset);
-  * `CLIPS_MOBILE` lighter phone encodes (the engine switches on coarse pointers / ≤ 860 px), `STILLS_MOBILE` 9:16 posters;
-  * `CONNECTORS = [ intro→s1, s1→s2, s2→s3, s3→s4, s4→s5, s5→s6 ]` fly-through clips between scenes (`null` = plain dissolve),
-    `CONNECTORS_MOBILE` the same for phones;
-  * `MIRROR_IN_RTL` flips the *placeholder* art in Arabic so the subject sits opposite the text. Set it to `false` once your clips
-    already have the subject where you want it.
-  * Put the files in `world/assets/vid/`. The engine's own guidance for encodes: native resolution, `crf ≈ 20`, **short GOP
-    (`-g 8`)**, `+faststart`, no audio; phones ≈ 720p with `-g 4`. Each clip is downloaded whole as a Blob (so scrubbing is
-    always seekable) when you scroll within about 1.6 screens of it, so keep clips small. GitHub refuses single files over 100 MB
-    and warns above 50 MB.
+* **Video (today):** each scene plays a scroll-scrubbed clip, with its first frame as the poster. Desktop gets
+  `world/assets/vid/<id>.mp4` (1920 × 1080); phones get `<id>-m.mp4`, the middle strip of the *same frames* (720 × 1284), so there
+  is one set of footage, not two. The posters are `world/assets/scene-0..6.webp` and `scene-0..6-m.webp`. The clips are **rendered,
+  not filmed and not AI-generated** (`tools/world-clips/`, with its own README): abstract light in the site's colours, one continuous
+  56-second camera move cut into seven 8-second clips, so each clip ends on the exact frame the next begins with (the seams match
+  to 44–51 dB PSNR after encoding) and the look cannot drift between scenes. The subject sits at 64% across and 43% down the desktop
+  frame, which is the centre of the phone strip. The left third of the desktop frame carries about 4% of the per-pixel light of the
+  rest (worst frame 18%), so the text stays readable; in Arabic the page mirrors the footage and the quiet side is on the right.
+  Size: 15.5 MB for the seven desktop clips (1.4–4.5 MB each) and 7.9 MB for the seven phone clips (0.4–2.9 MB each); a visitor
+  downloads one set, each clip only when they scroll within about 1.6 screens of it. Save-Data / 2g and reduced motion get the posters
+  only.
+* **Swapping in other footage** (for example AI-generated clips; optional) — keep the file names and follow
+  `tools/world-clips/README.md` (encode and phone crop), or edit only the config block at the top of `world/world.js`:
+  * `CLIPS = { intro: "assets/vid/intro.mp4", s1: "assets/vid/s1.mp4", … s6 }` one scrubbed clip per scene (any subset; a scene
+    without one stays a still);
+  * `CLIPS_MOBILE` the phone encodes (the engine switches on coarse pointers / ≤ 860 px), `STILLS_MOBILE` portrait posters. Without
+    phone files, phones use the desktop clip and `world.css` needs an `object-position` rule to frame it;
+  * `CONNECTORS = [ intro→s1, s1→s2, s2→s3, s3→s4, s4→s5, s5→s6 ]` fly-through clips between scenes (none today: the scenes
+    dissolve into each other, `crossfade: 0.08`), `CONNECTORS_MOBILE` the same for phones;
+  * `MIRROR_IN_RTL` flips the footage in Arabic so the subject sits opposite the text. Set it to `false` if your clips already have
+    the subject where you want it.
+  * The engine's own guidance for encodes: native resolution, `crf ≈ 20`, **short GOP (`-g 8`)**, `+faststart`, no audio; phones
+    ≈ 720p with `-g 4` (what `tools/world-clips/encode.sh` does, plus `aq-mode=3` to keep the dark gradients clean). Each clip is
+    downloaded whole as a Blob, so scrubbing is always seekable; keep clips small. GitHub refuses single files over 100 MB and warns
+    above 50 MB.
   * Save-Data / 2g and reduced motion keep the page stills-only whatever you configure.
 * **Browser floor:** the engine's stylesheet needs `@layer` and `color-mix()` (Chrome/Edge 111+, Safari/iOS 16.2+, Firefox 113+).
   Older browsers get the fallback below instead of a half-styled page, and download nothing. The effects on the main page have
@@ -182,7 +194,8 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 | hero | 72 | gating, render-on-demand, off-screen/hidden-tab pause, theme re-colour, context loss, resize, static fallback |
 | world | 64 | 7 scenes in AR and EN, RTL mirroring, counters, last-scene buttons, language switch, real video clips, phone, no-JS and old-browser fallbacks |
 | whole page | 84 | original vs new side by side in 7 viewport/theme/language combinations (layout identical; the only visible differences are the new button and the dots), theme and language switching, CDNs blocked, main ↔ world round trip, request weight, no colour function html2canvas cannot parse |
-| `tests/smoke.mjs` | 22 (25 when the libraries can be loaded) | the version you can run yourself (§9); I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, or when the share image is missing, over 300 KB or not the declared size (the pill check can only fail with the real html2canvas, so on GitHub) |
+| world clips | 19 | the shipped H.264 clips, desktop and phone sizes: only the first clips load at the top; desktop requests only desktop clips and phones only the cropped ones; in every scene the clip decodes at the right size, follows the scroll (clip time within 0.3 s of where the scroll says, including the slowed scene) and shows a real frame; Arabic mirrored, English not; Save-Data and reduced motion download no video; no console or network errors |
+| `tests/smoke.mjs` | 28 (31 when the libraries can be loaded) | the version you can run yourself (§9); it now also decodes and scrubs the world's clips (desktop and phone) when the browser can play H.264, and checks each visitor downloads only the right first poster. I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, when the share image is missing, over 300 KB or not the declared size, when a phone poster is missing, when a clip has the wrong size or will not decode, and when the poster preload is for the wrong visitor (the pill check can only fail with the real html2canvas, so on GitHub) |
 
 **Not checked — please do these yourself:**
 
@@ -192,7 +205,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
   every GSAP, html2canvas and Three.js call against the documented APIs.) (The pinned versions do exist:
   GSAP 3.12.5 and html2canvas 1.4.1 on cdnjs, Three.js 0.160.0 on jsDelivr — the last one with a fallback file name.)
 * Firefox, Safari / WebKit, iPhone and Android devices, and any real GPU (everything ran on software GL).
-* Real video: only small VP8/WebM clips were scrubbed (headless Chromium has no H.264); MP4 on iOS Safari is untested.
+* Real video on real devices: the shipped H.264 clips were scrubbed in headless Chromium (software decoding, desktop and phone sizes, Arabic and English), but never on a real iPhone or Android phone, in Safari or in Firefox. Scrubbing a video with the scroll is the heaviest thing this site does: open `/world/` on the slowest phone you have and scroll through it.
 * Screen readers, Lighthouse / Web Vitals, and the deployed `github.io` site.
 * How the dots and the ink actually look on a real GPU and a real display.
 
@@ -268,8 +281,9 @@ the smoke test on GitHub (§9). None of the items below change how the page look
 8. **Avatar crop.** The header avatar shows the whole portrait scaled to 40 px, exactly as before; a tighter face crop would read
    better at that size (the PWA icon already is one).
 9. **`content-visibility: auto`** on the long sections below the fold to cut initial rendering work.
-10. **Videos for `/world/`.** The scroll-world skill in your bundle describes how to generate the scenes and connector clips; once you
-    have them, §4.4 is the only wiring needed.
+10. **Better footage for `/world/`.** The clips are rendered light, not footage (§4.4). If you want filmed or AI-generated scenes, the
+    scroll-world skill in your bundle describes how to make them; replace the files under the same names (`tools/world-clips/README.md`
+    has the encode and phone-crop steps), or edit the config block in `world.js`.
 
 ## 11. Licences and credits
 
@@ -277,7 +291,7 @@ the smoke test on GitHub (§9). None of the items below change how the page look
 * **html2canvas** (MIT) and **Three.js** (MIT) — loaded from CDNs.
 * **Ink-bleed** — a port of *ink-bleed-theme-changer* (Codemure, MIT), rewritten without GSAP/bundler. **Preloader** — choreography from
   *next-timeline-scale*, with your own images. **Scroll-world engine** — vendored, licence unstated upstream (see §4.4).
-* Everything else (`fx.css`, `hero-3d.js`, `world.js`, `world.css`, tests, assets) was written for this site.
+* Everything else (`fx.css`, `hero-3d.js`, `world.js`, `world.css`, tests, assets, and the world clips with the tools in `tools/world-clips/` that render them) was written for this site.
 
 ---
 
