@@ -210,7 +210,7 @@ html[dir="rtl"] .sw-scrollbar span {
   transform-origin: 100% 50%;
 }
 
-/* Arabic copy sits on the right, so the placeholder art is flipped (world.js adds .world-mirror).
+/* Arabic copy sits on the right, so the art is flipped (world.js adds .world-mirror).
    `scale` composes with the engine's inline transform, so its own offsets are mirrored too. */
 html[dir="rtl"] .world-mirror .sw-scene__still,
 html[dir="rtl"] .world-mirror .sw-scene__video {
@@ -219,12 +219,6 @@ html[dir="rtl"] .world-mirror .sw-scene__video {
 
 /* ---------- phones ---------- */
 @media (max-width: 860px) {
-  /* The stills are 16:9 with the subject right of centre; frame them on it in portrait.
-     (Real videos keep the engine's own centred framing.) */
-  .sw-scene__still {
-    object-position: 66% 46%;
-  }
-
   /* The text is anchored to the bottom on phones, so the scene dots become a row under the top bar
      instead of a vertical rail that would run through the copy (same in both directions). */
   .sw-route {

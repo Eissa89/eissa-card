@@ -32,7 +32,10 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Amiri:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="world.css" />
-    <link rel="preload" as="image" href="assets/scene-0.webp" type="image/webp" fetchpriority="high" />
+    <!-- The first poster, preloaded. Phones get the portrait one; the media queries are the same test the engine uses
+         to pick it (coarse pointer or 860px and narrower), so neither visitor downloads or is warned about the other's file. -->
+    <link rel="preload" as="image" href="assets/scene-0-m.webp" type="image/webp" fetchpriority="high" media="(hover: none) and (pointer: coarse), (max-width: 860px)" />
+    <link rel="preload" as="image" href="assets/scene-0.webp" type="image/webp" fetchpriority="high" media="(min-width: 861px) and (not ((hover: none) and (pointer: coarse)))" />
     <script src="scrub-engine.js" defer></script>
     <script src="world.js" defer></script>
   </head>

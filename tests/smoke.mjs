@@ -17,7 +17,7 @@
    reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
    the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings.
 
-   With the libraries available there are three more checks (25 instead of 22): html2canvas can snapshot the page in Arabic and English,
+   With the libraries available there are three more checks (31 instead of 28): html2canvas can snapshot the page in Arabic and English,
    a click plays the ink to the end, and the pills (dot + text inside a rounded box) still show their contents in the snapshot.
    Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png);
    the GitHub workflow uploads them.
@@ -184,7 +184,10 @@ if (!REMOTE) await check('files', async () => {
   };
   const n1 = scan(path.join(ROOT, 'index.html'), ROOT), n2 = scan(path.join(ROOT, 'world', 'index.html'), path.join(ROOT, 'world'));
   const js = fs.readFileSync(path.join(ROOT, 'world', 'world.js'), 'utf8');
-  for (const m of js.matchAll(/"(assets\/scene-\d\.webp)"/g)) if (!fs.existsSync(path.join(ROOT, 'world', m[1]))) missing.push('world/world.js → ' + m[1]);
+  for (const m of js.matchAll(/"(assets\/(?:scene-\d(?:-m)?\.webp|vid\/[\w-]+\.mp4))"/g)) {         // posters, phone posters and clips named in world.js
+    const f = path.join(ROOT, 'world', m[1]);
+    if (!fs.existsSync(f) || fs.statSync(f).size === 0) missing.push('world/world.js → ' + m[1]);
+  }
   ok(`files: all ${n1 + n2} local references in index.html and world/index.html exist and are not empty`, missing.length === 0, missing.join(', '));
 });
 
@@ -385,6 +388,41 @@ await check('world', async () => {
   ok('world: the language button switches to Arabic (rtl) and keeps working', await page.evaluate(() => document.documentElement.lang === 'ar' && document.documentElement.dir === 'rtl' && !!window.EissaWorld));
   ok('world: console clean and no failed local requests', logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
   await ctx.close();
+});
+
+// 6b. the world's clips: they download, decode, and the scroll moves them (desktop clips on a desktop, the cropped phone clips on a phone) ----
+//     Needs a browser that can play H.264. When it cannot, the check says so and passes: the page then shows the posters, which is the fallback.
+await check('world-clips', async () => {
+  for (const [label, o, w, h] of [['desktop', {}, 1920, 1080], ['phone', { viewport: { width: 390, height: 844 }, touch: true }, 720, 1284]]) {
+    const { ctx, page, logs, failed } = await open(ORIGIN, { pathname: BASE + 'world/', lang: 'en', ...o });
+    await page.waitForTimeout(500);
+    // the first poster is preloaded in the HTML: a phone must fetch the portrait one and nobody both (the other would be a wasted download and a console warning)
+    const posters = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map((e) => e.name.split('/').pop()).filter((n) => /^scene-0(-m)?\.webp$/.test(n)))]);
+    const wantPoster = label === 'phone' ? 'scene-0-m.webp' : 'scene-0.webp';
+    ok(`world clips (${label}): only the matching first poster is downloaded (${wantPoster})`, posters.length === 1 && posters[0] === wantPoster, JSON.stringify(posters));
+    const canPlay = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"'));
+    if (!canPlay) { note(`world clips (${label}): this browser cannot play H.264, so the clips were not decoded here`); ok(`world clips (${label}): skipped, this browser has no H.264 (posters are the fallback)`, true); await ctx.close(); continue; }
+    const clips = await page.evaluate(() => window.EissaWorld && window.EissaWorld.status().clips);
+    // the middle of the page: the engine loads the clips near the scroll position, then scrubs the one on screen
+    await jump(page, await page.evaluate(() => Math.round((document.documentElement.scrollHeight - innerHeight) / 2)));
+    let got = null;
+    for (let t = 0; t < 40 && !(got && got.good); t++) {                                                          // up to 20 s on a slow runner
+      await page.waitForTimeout(500);
+      got = await page.evaluate(() => {
+        let best = null, bo = -1;
+        document.querySelectorAll('.sw-scene').forEach((s) => { const op = parseFloat(getComputedStyle(s).opacity) || 0; if (op > bo) { bo = op; best = s; } });
+        const v = best && best.querySelector('.sw-scene__video');
+        if (!v) return { good: false, why: 'no video element on the visible scene' };
+        let mean = 0;
+        try { const c = document.createElement('canvas'); c.width = 48; c.height = 27; const g = c.getContext('2d'); g.drawImage(v, 0, 0, 48, 27); const d = g.getImageData(0, 0, 48, 27).data; for (let i = 0; i < d.length; i += 4) mean += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; mean /= d.length / 4; } catch (e) { mean = -1; }
+        return { vw: v.videoWidth, vh: v.videoHeight, dur: +v.duration.toFixed(2), t: +v.currentTime.toFixed(2), ready: v.readyState, mean: +mean.toFixed(1), src: (v.currentSrc || '').slice(0, 5) };
+      });
+      if (got.vw !== undefined) got.good = got.ready >= 2 && got.t > 0.3 && got.mean > 3;
+    }
+    ok(`world clips (${label}): ${clips} clips configured; the clip on screen decoded at ${w}x${h}, is being scrubbed and shows a real frame`, clips === 7 && got && got.good && got.vw === w && got.vh === h && got.dur > 7 && got.dur < 9, JSON.stringify({ clips, got }));
+    ok(`world clips (${label}): no errors and no failed requests`, logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
+    await ctx.close();
+  }
 });
 
 // 7. served from a sub-folder (GitHub Pages project sites live at /<repo>/) -------------------------------------------------
