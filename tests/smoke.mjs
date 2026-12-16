@@ -15,9 +15,10 @@
    theme and language switches settle · 3D hero state is consistent · ink effect snapshots and plays (when libraries load) ·
    phone width has no sideways scroll ·
    reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
-   the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings.
+   the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings ·
+   every piece of text reaches WCAG AA contrast, in both themes (dialogs open, "link copied" toast showing).
 
-   With the libraries available there are three more checks (31 instead of 28): html2canvas can snapshot the page in Arabic and English,
+   With the libraries available there are three more checks (33 instead of 30): html2canvas can snapshot the page in Arabic and English,
    a click plays the ink to the end, and the pills (dot + text inside a rounded box) still show their contents in the snapshot.
    Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png);
    the GitHub workflow uploads them.
@@ -298,6 +299,69 @@ await check('colours', async () => {
   const dark = await scan();
   ok('ink-bleed: no colour function html2canvas cannot parse in the light theme', light.elements > 100 && light.offenders === 0, JSON.stringify(light));
   ok('ink-bleed: ... and none in the dark theme', dark.elements > 100 && dark.offenders === 0, JSON.stringify(dark));
+  await ctx.close();
+});
+
+// 3b2. text contrast (WCAG 2.2 AA), in both themes ---------------------------------------------------------------------------
+// Worked out from the page's own colours, so no screenshots are needed: every element that owns text is compared with the first opaque
+// background behind it. It needs 4.5:1, or 3:1 for large text (24 px, or 18.66 px and bold) and for icon glyphs (one or two symbols such
+// as ✓ ✉ ☎ ◎ ↗ ×, and the f / in on the social buttons). It runs with the three dialogs open and the "link copied" toast showing, so those
+// are covered. Left out because CSS cannot say what is behind the text: text on the hero photo (.art-card), and the WhatsApp glyph (white on
+// WhatsApp's own green, 1.98:1; the button has an aria-label).
+// If this fails after a colour change: small text uses --accent-text / --secondary-text, button text sits on --accent-fill, the footer uses
+// --footer-muted / --footer-accent. The base --accent and --secondary are for borders, icons and large type.
+await check('contrast', async () => {
+  const { ctx, page } = await open(ORIGIN, { pathname: BASE, reduce: true });
+  await page.waitForTimeout(600);
+  const audit = () => page.evaluate(() => {
+    document.querySelectorAll('.modal').forEach((m) => m.classList.add('open'));
+    const meta = document.getElementById('modal-project-meta'); if (meta) meta.removeAttribute('hidden');
+    const toast = document.getElementById('toast'); if (toast) { toast.querySelector('span').textContent = 'Link copied'; toast.classList.add('show'); }
+    const parse = (s) => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(',').map(parseFloat); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+    const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+    const hex = (c) => '#' + [c.r, c.g, c.b].map((x) => Math.round(x).toString(16).padStart(2, '0')).join('').toUpperCase();
+    const backdrop = (el) => {                                      // the opaque colour behind el, or null when a picture or gradient is in the way
+      const layers = [];
+      for (let e = el; e; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        if (cs.backgroundImage !== 'none') return null;
+        const c = parse(cs.backgroundColor);
+        if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; }
+      }
+      let base = { r: 255, g: 255, b: 255, a: 1 };
+      for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+      return base;
+    };
+    const out = { n: 0, photo: 0, whatsapp: 0, picture: 0, fails: [] };
+    for (const el of document.body.querySelectorAll('*')) {
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName) || el.closest('svg')) continue;
+      const txt = Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+      if (!txt || !(el.offsetWidth || el.offsetHeight)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden') continue;
+      if (el.closest('.art-card')) { out.photo++; continue; }
+      if (el.closest('.social-button.whatsapp')) { out.whatsapp++; continue; }
+      const bg = backdrop(el), fg0 = parse(cs.color);
+      if (!bg || !fg0) { out.picture++; continue; }
+      const fg = fg0.a < 1 ? over(fg0, bg) : fg0;
+      const ratio = (Math.max(lum(fg), lum(bg)) + 0.05) / (Math.min(lum(fg), lum(bg)) + 0.05);
+      const px = parseFloat(cs.fontSize), bold = (parseInt(cs.fontWeight, 10) || 400) >= 700;
+      const icon = !!el.closest('.social-button') || /^[^\p{L}\p{N}]{1,2}$/u.test(txt);
+      const need = icon || px >= 24 || (px >= 18.66 && bold) ? 3 : 4.5;
+      out.n++;
+      if (ratio < need) out.fails.push(`${(el.className && String(el.className).split(' ')[0]) || el.tagName.toLowerCase()} "${txt.slice(0, 24)}" ${hex(fg)} on ${hex(bg)} = ${ratio.toFixed(2)}:1 (needs ${need})`);
+    }
+    return out;
+  });
+  const light = await audit();
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  await page.waitForTimeout(400);
+  const dark = await audit();
+  for (const [name, r] of [['light', light], ['dark', dark]])
+    ok(`contrast: every piece of text in the ${name} theme reaches WCAG AA (${r.n} checked, dialogs open and toast showing)`, r.n > 150 && r.fails.length === 0, `${r.fails.length} below the minimum, ${r.n} checked: ` + r.fails.slice(0, 6).join(' | '));
+  note(`contrast: ${light.n} text items checked per theme; not judged: ${light.photo} on the hero photo, ${light.whatsapp} WhatsApp glyph, ${light.picture} on a picture or gradient`);
   await ctx.close();
 });
 

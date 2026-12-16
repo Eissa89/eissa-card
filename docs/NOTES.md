@@ -171,6 +171,15 @@ The language switch needed no change: the boot script and `world/` both read the
 * **Print:** effects are hidden when printing / saving the resume (`@media print` in `fx.css`).
 * **Accessibility:** the intro's decorative layers and the 3D canvas are `aria-hidden`; the *Skip intro* button is reachable by
   keyboard and the covered page is `inert` while the intro plays; `/world/` labels its nav and marks the current scene (`aria-current`).
+* **Text contrast (WCAG 2.2 AA), added after the upgrade (§3 describes the upgrade itself, which left colours alone):** small text and
+  button text reach 4.5 : 1 in the light theme (the dark theme already did). New colour
+  tokens, which in the dark theme simply equal the base colours: `--accent-text` `#B1502C` (rust text), `--secondary-text` `#7F6B38`
+  (gold text), `--accent-fill` `#B9532E` (the fill behind cream button text), `--footer-muted` / `--footer-accent` (the footer is dark in
+  both themes). The base `--accent` and `--secondary` did not change: they stay for borders, icons, the hero dots and large type, where
+  3 : 1 is enough. Two things were plainly broken and are fixed: the "link copied" toast was dark text on a dark box in the dark theme,
+  and the copy-link icon was white on cream in the light theme. `tests/smoke.mjs` now fails if any text drops below the minimum in either
+  theme (with the dialogs open and the toast showing). It cannot judge text over the hero photo or the WhatsApp glyph (white on
+  WhatsApp's green, 1.98 : 1; the button has an `aria-label`), and it does not open the phone menu.
 
 ## 6. Numbers (measured here, same-origin files only)
 
@@ -195,7 +204,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 | world | 64 | 7 scenes in AR and EN, RTL mirroring, counters, last-scene buttons, language switch, real video clips, phone, no-JS and old-browser fallbacks |
 | whole page | 84 | original vs new side by side in 7 viewport/theme/language combinations (layout identical; the only visible differences are the new button and the dots), theme and language switching, CDNs blocked, main ↔ world round trip, request weight, no colour function html2canvas cannot parse |
 | world clips | 19 | the shipped H.264 clips, desktop and phone sizes: only the first clips load at the top; desktop requests only desktop clips and phones only the cropped ones; in every scene the clip decodes at the right size, follows the scroll (clip time within 0.3 s of where the scroll says, including the slowed scene) and shows a real frame; Arabic mirrored, English not; Save-Data and reduced motion download no video; no console or network errors |
-| `tests/smoke.mjs` | 28 (31 when the libraries can be loaded) | the version you can run yourself (§9); it now also decodes and scrubs the world's clips (desktop and phone) when the browser can play H.264, and checks each visitor downloads only the right first poster. I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, when the share image is missing, over 300 KB or not the declared size, when a phone poster is missing, when a clip has the wrong size or will not decode, and when the poster preload is for the wrong visitor (the pill check can only fail with the real html2canvas, so on GitHub) |
+| `tests/smoke.mjs` | 30 (33 when the libraries can be loaded) | the version you can run yourself (§9); it now also decodes and scrubs the world's clips (desktop and phone) when the browser can play H.264, checks each visitor downloads only the right first poster, and checks that every piece of text reaches WCAG AA contrast in both themes. I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, when the share image is missing, over 300 KB or not the declared size, when a phone poster is missing, when a clip has the wrong size or will not decode, when the poster preload is for the wrong visitor, and when a text colour drops below the minimum (the old rust, gold, footer text and button fill, the dark-mode toast, the copy-link icon: each one on its own) (the pill check can only fail with the real html2canvas, so on GitHub) |
 
 **Not checked — please do these yourself:**
 
@@ -207,6 +216,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 * Firefox, Safari / WebKit, iPhone and Android devices, and any real GPU (everything ran on software GL).
 * Real video on real devices: the shipped H.264 clips were scrubbed in headless Chromium (software decoding, desktop and phone sizes, Arabic and English), but never on a real iPhone or Android phone, in Safari or in Firefox. Scrubbing a video with the scroll is the heaviest thing this site does: open `/world/` on the slowest phone you have and scroll through it.
 * Screen readers, Lighthouse / Web Vitals, and the deployed `github.io` site.
+* Contrast of the text over the hero photo, of the phone menu, and of the `/world/` page (the contrast check covers `index.html` and its dialogs).
 * How the dots and the ink actually look on a real GPU and a real display.
 
 Manual checklist (about ten minutes):
@@ -259,8 +269,9 @@ suite was written with.
 
 ## 10. Suggestions ("suggest more")
 
-Ordered by value for effort. Already done and no longer listed: the lighter share image, the opt-in lighter ink loading (§4.1) and
-the smoke test on GitHub (§9). None of the items below change how the page looks, except 6 and 9, which you would decide on.
+Ordered by value for effort. Already done and no longer listed: the lighter share image, the opt-in lighter ink loading (§4.1), the
+smoke test on GitHub (§9) and the light-theme text contrast (§5). None of the items below change how the page looks, except the avatar
+crop and the footage swap, which you would decide on.
 
 1. **Self-host + SRI + CSP.** Vendor the three libraries (§8) and add a `Content-Security-Policy` meta that allows only your own
    origin and Google Fonts. Removes three third-party requests and a supply-chain risk.
@@ -273,17 +284,14 @@ the smoke test on GitHub (§9). None of the items below change how the page look
    once on the live URL first (mobile) and compare with the old site; that number is the baseline.
 5. **Intro frequency.** It plays once per tab session. A "once per week" flag in `localStorage` would show it less often to
    repeat visitors.
-6. **Light-theme accent contrast.** `#C85A32` on `#FAF7F2` is 3.96 : 1 (WCAG AA needs 4.5 : 1 for small text). Fine for headings;
-   a slightly darker accent for small text would pass. In dark mode `#E26D43` on `#11100F` is 5.9 : 1, so it is already fine. I did
-   not change your palette. (If you change `--accent`, also update the two `rgba()` dot colours in `assets/fx/fx.css`, §4.3.)
-7. **Drop Three.js.** The hero only needs points, one shader and a camera: about 100 lines of raw WebGL2 would remove the heaviest
+6. **Drop Three.js.** The hero only needs points, one shader and a camera: about 100 lines of raw WebGL2 would remove the heaviest
    download. Worth it if you want the site to match its own "speed first" case study to the letter.
-8. **Avatar crop.** The header avatar shows the whole portrait scaled to 40 px, exactly as before; a tighter face crop would read
+7. **Avatar crop.** The header avatar shows the whole portrait scaled to 40 px, exactly as before; a tighter face crop would read
    better at that size (the PWA icon already is one).
-9. **`content-visibility: auto`** on the long sections below the fold to cut initial rendering work.
-10. **Better footage for `/world/`.** The clips are rendered light, not footage (§4.4). If you want filmed or AI-generated scenes, the
-    scroll-world skill in your bundle describes how to make them; replace the files under the same names (`tools/world-clips/README.md`
-    has the encode and phone-crop steps), or edit the config block in `world.js`.
+8. **`content-visibility: auto`** on the long sections below the fold to cut initial rendering work.
+9. **Better footage for `/world/`.** The clips are rendered light, not footage (§4.4). If you want filmed or AI-generated scenes, the
+   scroll-world skill in your bundle describes how to make them; replace the files under the same names (`tools/world-clips/README.md`
+   has the encode and phone-crop steps), or edit the config block in `world.js`.
 
 ## 11. Licences and credits
 
