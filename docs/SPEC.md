@@ -48,7 +48,7 @@ world/                          index.html, world.css, world.js (config + glue),
                                 assets/scene-0..6.webp + scene-0..6-m.webp (posters), assets/vid/ (7 desktop + 7 phone clips)
 tools/world-clips/              renders and encodes those clips, and measures them (README inside)
 docs/SPEC.md, docs/NOTES.md     this file; what changed, how to tune, what was and was not verified
-tests/smoke.mjs                 browser smoke test (30 checks, 33 with the libraries)
+tests/smoke.mjs                 browser smoke test (36 checks, 39 with the libraries; --world-frames adds contrast on video frames)
 ```
 
 Changed from the first plan: the first-paint script is inline in `<head>` (it has to run before first paint, so there is no `boot.js`),

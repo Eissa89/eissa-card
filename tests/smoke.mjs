@@ -16,9 +16,11 @@
    phone width has no sideways scroll ·
    reduced motion skips every animation · /world/ boots (7 scenes, last-scene buttons, language follows the site) ·
    the same pages work from a sub-folder like GitHub Pages' /eissa-card/ · world copy still equals the main page strings ·
-   every piece of text reaches WCAG AA contrast, in both themes (dialogs open, "link copied" toast showing).
+   every piece of text reaches WCAG AA contrast, in both themes (dialogs open, "link copied" toast showing) and at phone width with the menu
+   open · on /world/ the text is compared with the real pixels behind it (stills of every scene: desktop, tablet, two phones, both languages).
+   Add --world-frames to also measure frames of the playing clips (slow; for when clips or world.css change, see section 6c).
 
-   With the libraries available there are three more checks (33 instead of 30): html2canvas can snapshot the page in Arabic and English,
+   With the libraries available there are three more checks (39 instead of 36): html2canvas can snapshot the page in Arabic and English,
    a click plays the ink to the end, and the pills (dot + text inside a rounded box) still show their contents in the snapshot.
    Set SMOKE_SHOTS=<folder> to also save what html2canvas drew (snapshot-*.png) and two frames of the ink in flight (ink-*.png);
    the GitHub workflow uploads them.
@@ -362,6 +364,16 @@ await check('contrast', async () => {
   for (const [name, r] of [['light', light], ['dark', dark]])
     ok(`contrast: every piece of text in the ${name} theme reaches WCAG AA (${r.n} checked, dialogs open and toast showing)`, r.n > 150 && r.fails.length === 0, `${r.fails.length} below the minimum, ${r.n} checked: ` + r.fails.slice(0, 6).join(' | '));
   note(`contrast: ${light.n} text items checked per theme; not judged: ${light.photo} on the hero photo, ${light.whatsapp} WhatsApp glyph, ${light.picture} on a picture or gradient`);
+  // the same at phone width with the menu open (it is hidden on a desktop-width page, so the checks above never see it)
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.classList.remove('dark'); document.getElementById('mobile-nav').classList.add('open'); });
+  await page.waitForTimeout(400);
+  const phoneLight = await audit();
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  await page.waitForTimeout(400);
+  const phoneDark = await audit();
+  for (const [name, r] of [['light', phoneLight], ['dark', phoneDark]])
+    ok(`contrast: phone width, menu open, ${name} theme: every piece of text reaches WCAG AA (${r.n} checked)`, r.n > 100 && r.fails.length === 0, `${r.fails.length} below the minimum, ${r.n} checked: ` + r.fails.slice(0, 6).join(' | '));
   await ctx.close();
 });
 
@@ -486,6 +498,150 @@ await check('world-clips', async () => {
     ok(`world clips (${label}): ${clips} clips configured; the clip on screen decoded at ${w}x${h}, is being scrubbed and shows a real frame`, clips === 7 && got && got.good && got.vw === w && got.vh === h && got.dur > 7 && got.dur < 9, JSON.stringify({ clips, got }));
     ok(`world clips (${label}): no errors and no failed requests`, logs.length === 0 && failed.length === 0, JSON.stringify({ logs, failed }));
     await ctx.close();
+  }
+});
+
+// 6c. text contrast on the world page, measured on the real pixels behind the text ------------------------------------------------
+// The world's text sits on pictures, so the colours in the stylesheet cannot say what is behind it (3b2 only works for flat backgrounds).
+// This check looks. In each view it hides ALL text (colour: transparent), takes a screenshot, and compares the colour of every line of text
+// with the pixels that were behind that line. A line passes when 95 % of those pixels give 4.5:1 (3:1 for large text): the 5th percentile,
+// because a picture has no single background colour and one bright speck should not fail a line. Text shadows are not counted (they only help).
+// Lines that are still fading in or out (opacity under 0.85) are skipped, so each scene is looked at where its text is fully showing.
+// Default run: the STILL of each scene, which is what visitors with reduced motion, a slow connection or no H.264 see, and the picture every clip
+// starts from. It is exact and quick. Views: desktop, tablet, a phone and the smallest phone (360 x 640: the text block is tallest relative to
+// the screen, so it is the worst case), each in Arabic and English.
+//   node tests/smoke.mjs --world-frames   also plays the clips and measures real frames (the text around the middle of each scene, the header at
+//                         four more places in every scene; about 10 minutes, needs H.264).
+//                         add --world-views=phone,small to look at only some of the views (a view is chosen when its name starts with one of these).
+//   Run it whenever the clips are replaced or world.css changes: a still is only the first picture of its clip.
+// If this fails after a CSS change: on screens up to 860 px wide the copy block has its own dark veil (.sw-copy::before), the small
+// label above the title (.sw-copy__eyebrow) takes a lighter tint, and the header has a soft scrim (.sw-topbar::before); see world/world.css.
+const WORLD_VIEWS = [
+  ['desktop 1280x720', { width: 1280, height: 720 }, false],
+  ['tablet 820x1180', { width: 820, height: 1180 }, true],
+  ['phone 390x844', { width: 390, height: 844 }, true],
+  ['small phone 360x640', { width: 360, height: 640 }, true],
+];
+const WORLD_SCROLL = [1.0, 1.3, 1.3, 1.3, 1.7, 1.3, 1.2];                       // viewport heights of scrolling per scene (SCENES in world/world.js)
+const WORLD_IDS = ['intro', 's1', 's2', 's3', 's4', 's5', 's6'];
+const worldSpots = (frames) => {                                               // [scene, share of that scene's scroll, is the scene's text fully showing there]
+  const out = frames ? [[0, 0.08, true], [0, 0.12, true]] : [[0, 0, true]];    // the landing view: the intro text (and, at 0, the scroll hint); the clip has not moved at 0, so frames start just after
+  for (let i = 1; i <= 5; i++) for (const f of frames ? [0.42, 0.5, 0.58] : [0.5]) out.push([i, f, true]);
+  for (const f of frames ? [0.4, 0.7, 1] : [0.5]) out.push([6, f, true]);      // the last scene keeps its buttons until the end of the page
+  // while the clips move, the header (brand, buttons, route dots, nav) crosses bright parts of every scene, also where the text is fading
+  if (frames) for (let i = 0; i <= 6; i++) for (const f of [0.2, 0.35, 0.65, 0.8]) out.push([i, f, false]);
+  return out;
+};
+// runs in the page: every line of visible text with its colour, size and the rectangles it covers
+const worldTextLines = () => {
+  const c0 = document.createElement('canvas'); c0.width = c0.height = 1;
+  const g0 = c0.getContext('2d', { willReadFrequently: true });
+  const norm = (css) => { g0.clearRect(0, 0, 1, 1); g0.fillStyle = '#000'; g0.fillStyle = css; g0.fillRect(0, 0, 1, 1); const d = g0.getImageData(0, 0, 1, 1).data; return { r: d[0], g: d[1], b: d[2], a: d[3] / 255 }; };
+  const out = [];
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = tw.nextNode());) {
+    const text = n.textContent.trim(), el = n.parentElement;
+    if (!text || !el || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(el.tagName)) continue;
+    let op = 1;
+    for (let e = el; e; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') { op = 0; break; } op *= parseFloat(cs.opacity); }
+    if (op < 0.85) continue;
+    const range = document.createRange(); range.selectNodeContents(n);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth).map((r) => ({ x: r.left, y: r.top, w: r.width, h: r.height }));
+    if (!rects.length) continue;
+    const cs = getComputedStyle(el), col = norm(cs.color), px = parseFloat(cs.fontSize), weight = parseInt(cs.fontWeight, 10) || 400;
+    out.push({ text: text.slice(0, 26), cls: (el.className && String(el.className).split(' ')[0]) || el.tagName.toLowerCase(), px, r: col.r, g: col.g, b: col.b, a: col.a * op, rects, need: px >= 24 || (px >= 18.66 && weight >= 700) ? 3 : 4.5 });
+  }
+  return out;
+};
+// runs in the page: for each line, the contrast of its colour against the pixels that were behind it in the screenshot (min, 5th percentile, median)
+const worldBackdrops = async ({ b64, lines }) => {
+  const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const L = (r, gg, b) => 0.2126 * lin(r) + 0.7152 * lin(gg) + 0.0722 * lin(b);
+  return lines.map((it) => {
+    const ratios = [];
+    for (const r of it.rects) {
+      const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y)), w = Math.min(c.width - x, Math.ceil(r.w)), h = Math.min(c.height - y, Math.ceil(r.h));
+      if (w < 1 || h < 1) continue;
+      const d = g.getImageData(x, y, w, h).data;
+      for (let i = 0; i < d.length; i += 12) {                                  // every third pixel is plenty
+        const l1 = L(it.a * it.r + (1 - it.a) * d[i], it.a * it.g + (1 - it.a) * d[i + 1], it.a * it.b + (1 - it.a) * d[i + 2]), l2 = L(d[i], d[i + 1], d[i + 2]);
+        ratios.push((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05));
+      }
+    }
+    ratios.sort((p, q) => p - q);
+    const at = (q) => (ratios.length ? ratios[Math.min(ratios.length - 1, Math.floor(q * ratios.length))] : null);
+    return { text: it.text, cls: it.cls, px: it.px, need: it.need, samples: ratios.length, min: ratios[0], p5: at(0.05), median: at(0.5) };
+  });
+};
+const onlyViews = typeof args['world-views'] === 'string' ? args['world-views'].split(',') : null;      // e.g. --world-views=phone,small (the names above start with these)
+const worldContrast = async (frames) => {
+  const HIDE_TEXT = '*{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;caret-color:transparent!important}';
+  const NO_TRANSITIONS = '*,*::before,*::after{transition:none!important}';
+  const report = [];
+  for (const [view, viewport, touch] of WORLD_VIEWS.filter(([v]) => !onlyViews || onlyViews.some((p) => v.startsWith(p)))) {
+    const row = { view, lines: 0, views: 0, bad: [], tightest: null };
+    for (const lang of ['ar', 'en']) {
+      const { ctx, page } = await open(ORIGIN, { pathname: BASE + 'world/', lang, viewport, touch, reduce: !frames });
+      await page.waitForFunction(() => !!window.EissaWorld, null, { timeout: 15000 });
+      await page.addStyleTag({ content: NO_TRANSITIONS });
+      const vh = viewport.height;
+      for (const [i, f, text] of worldSpots(frames)) {
+        const tag = `${lang} ${WORLD_IDS[i]}@${f}`;
+        const y = i === 6 && f === 1 ? await page.evaluate(() => document.documentElement.scrollHeight - innerHeight) : Math.round((WORLD_SCROLL.slice(0, i).reduce((a, b) => a + b, 0) + f * WORLD_SCROLL[i]) * vh);
+        await jump(page, y);
+        // wait until what is on screen is the picture we mean to look at (a still decoded, or a clip seeked and holding still)
+        const t0 = Date.now(); let st;
+        for (;;) {
+          st = await page.evaluate(async (frames) => {
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const scenes = [...document.querySelectorAll('.sw-scene')];
+            let best = null, bo = -1;
+            scenes.forEach((s) => { const op = parseFloat(getComputedStyle(s).opacity) || 0; if (op > bo) { bo = op; best = s; } });
+            const idx = scenes.indexOf(best), img = best && best.querySelector('.sw-scene__still'), v = best && best.querySelector('.sw-scene__video');
+            if (img && !img.complete) await new Promise((r) => { img.addEventListener('load', r, { once: true }); img.addEventListener('error', r, { once: true }); setTimeout(r, 3000); });
+            if (img && img.decode) { try { await img.decode(); } catch (e) { /* shown below as "still not loaded" */ } }
+            const copy = +(document.querySelectorAll('.sw-copy')[idx] || { style: {} }).style.opacity;
+            const t = v ? v.currentTime : null;
+            if (frames) await new Promise((r) => setTimeout(r, 250));
+            return { idx, copy, still: !!(img && img.complete && img.naturalWidth > 0), clip: !!(v && best.classList.contains('has-clip') && v.readyState >= 2 && !v.seeking), moved: frames && v ? Math.abs(v.currentTime - t) > 0.001 : false };
+          }, frames);
+          if (!frames || (st.clip && !st.moved) || Date.now() - t0 > 20000) break;
+        }
+        if (st.idx !== i || !st.still || (text && !(st.copy >= 0.85)) || (frames && !st.clip)) { row.bad.push(`${tag}: not looking at what was meant (${JSON.stringify(st)})`); continue; }
+        const lines = await page.evaluate(worldTextLines);
+        const hide = await page.addStyleTag({ content: HIDE_TEXT });
+        const png = await page.screenshot({ type: 'png' });
+        await hide.evaluate((n) => n.remove());
+        const res = await page.evaluate(worldBackdrops, { b64: png.toString('base64'), lines });
+        row.views++; row.lines += res.length;
+        for (const r of res) {
+          if (r.p5 === null) continue;
+          if (r.p5 < r.need) row.bad.push(`${tag}: ${r.cls} "${r.text}" ${r.p5.toFixed(2)}:1 (needs ${r.need}, lowest pixel ${r.min.toFixed(2)})`);
+          const margin = r.p5 / r.need;
+          if (!row.tightest || margin < row.tightest.margin) row.tightest = { margin, text: `${tag} ${r.cls} "${r.text}" ${r.p5.toFixed(2)}:1 vs ${r.need}` };
+        }
+      }
+      await ctx.close();
+    }
+    report.push(row);
+  }
+  return report;
+};
+await check('world-contrast', async () => {
+  for (const row of await worldContrast(false)) {
+    ok(`world contrast, stills (${row.view}, Arabic and English): all text reaches WCAG AA on the pixels behind it (${row.lines} lines in ${row.views} views)`, row.bad.length === 0 && row.views === 2 * worldSpots(false).length && row.lines > 60, `${row.bad.length} problems, ${row.views} views, ${row.lines} lines: ` + row.bad.slice(0, 6).join(' | '));
+    note(`world contrast (stills, ${row.view}): tightest ${row.tightest ? row.tightest.text : 'nothing measured'}`);
+  }
+});
+if (args['world-frames']) await check('world-contrast-frames', async () => {
+  const canPlay = await (async () => { const { ctx, page } = await open(ORIGIN, { pathname: BASE + 'world/', lang: 'en' }); const r = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"')); await ctx.close(); return r; })();
+  if (!canPlay) { note('world contrast (frames): this browser cannot play H.264, so no frames were measured'); ok('world contrast, frames: skipped, this browser has no H.264', true); return; }
+  for (const row of await worldContrast(true)) {
+    ok(`world contrast, real frames (${row.view}, Arabic and English): all text reaches WCAG AA on the pixels behind it (${row.lines} lines in ${row.views} views)`, row.bad.length === 0 && row.views === 2 * worldSpots(true).length && row.lines > 100, `${row.bad.length} problems, ${row.views} views, ${row.lines} lines: ` + row.bad.slice(0, 6).join(' | '));
+    note(`world contrast (frames, ${row.view}): tightest ${row.tightest ? row.tightest.text : 'nothing measured'}`);
   }
 });
 

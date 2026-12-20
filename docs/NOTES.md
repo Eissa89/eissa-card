@@ -178,8 +178,28 @@ The language switch needed no change: the boot script and `world/` both read the
   both themes). The base `--accent` and `--secondary` did not change: they stay for borders, icons, the hero dots and large type, where
   3 : 1 is enough. Two things were plainly broken and are fixed: the "link copied" toast was dark text on a dark box in the dark theme,
   and the copy-link icon was white on cream in the light theme. `tests/smoke.mjs` now fails if any text drops below the minimum in either
-  theme (with the dialogs open and the toast showing). It cannot judge text over the hero photo or the WhatsApp glyph (white on
-  WhatsApp's green, 1.98 : 1; the button has an `aria-label`), and it does not open the phone menu.
+  theme (with the dialogs open and the toast showing) and again at phone width with the menu open. That second pass found one more:
+  the "EISSA 89" line above the hero title is 20.8 px on a desktop (large text, 3 : 1 is enough) but 17.6 px on a phone, where it needs
+  4.5 : 1, so it uses `--accent-text` as well. The check cannot judge text over the hero photo or the WhatsApp glyph (white on
+  WhatsApp's green, 1.98 : 1; the button has an `aria-label`).
+* **Text contrast on `/world/`**, added after that. Its text sits on pictures and video, so the colours in the stylesheet cannot say
+  what is behind it; the check looks. It hides all text, takes a screenshot and compares each line of text with the pixels that were
+  behind it (a line passes when 95 % of them reach 4.5 : 1, or 3 : 1 for large text; text shadows are not counted, lines still fading
+  in or out are skipped). I first measured the playing clips: 8 screen sizes (1280×720, 1920×1080, a tablet, 390×844 and 360×640 phones,
+  Arabic and English) × 7 scenes × 5 scroll positions = 280 samples. 21 of them had a line under 4.5 : 1, all on phones and the tablet
+  (desktop was fine, 4.7 : 1 at its tightest): the small label above the intro title was **1.0 : 1** on a 360×640 screen, because the
+  engine's dark gradient at the bottom has a fixed height while the text block does not, so on a short screen the block climbs out of
+  it and the glowing horizon line passes right behind the label; the finale's label was 1.8 : 1 there and 3.2 : 1 on a 390×844 phone
+  (it sits on the glowing rings), its "06 / 06" counter 2.8 : 1 and 4.1 : 1, and the brand name on the tablet 3.7 : 1 (its darkest
+  pixel 2.9 : 1). The fix is in `world/world.css`: up to 860 px wide the text block brings its own dark veil, which follows its height;
+  the label above the title is a lighter tint of its colour there; the header gets a faint dark gradient; and on every width the label is
+  12 % lighter (on desktop it had only 4 % to spare). **What you will see:** on phones the picture directly behind the text is a little
+  darker and that label is light peach instead of rust; elsewhere nothing you would notice. After the change 0 of the 280 samples
+  fail. `tests/smoke.mjs` repeats the measurement on the scene stills (the picture each clip starts from, and what visitors with
+  reduced motion or no H.264 see) for the desktop, the tablet and both phones in Arabic and English, in about 10 seconds. A still is
+  only the first picture of its clip, so after replacing the clips or editing `world.css` also run `node tests/smoke.mjs --world-frames`
+  (§9), which plays the clips and measures real frames. It does not know what a real iPhone or Android phone draws, and the tests block
+  Google Fonts (as every check does), so the text width comes from the fallback fonts.
 
 ## 6. Numbers (measured here, same-origin files only)
 
@@ -204,7 +224,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 | world | 64 | 7 scenes in AR and EN, RTL mirroring, counters, last-scene buttons, language switch, real video clips, phone, no-JS and old-browser fallbacks |
 | whole page | 84 | original vs new side by side in 7 viewport/theme/language combinations (layout identical; the only visible differences are the new button and the dots), theme and language switching, CDNs blocked, main ↔ world round trip, request weight, no colour function html2canvas cannot parse |
 | world clips | 19 | the shipped H.264 clips, desktop and phone sizes: only the first clips load at the top; desktop requests only desktop clips and phones only the cropped ones; in every scene the clip decodes at the right size, follows the scroll (clip time within 0.3 s of where the scroll says, including the slowed scene) and shows a real frame; Arabic mirrored, English not; Save-Data and reduced motion download no video; no console or network errors |
-| `tests/smoke.mjs` | 30 (33 when the libraries can be loaded) | the version you can run yourself (§9); it now also decodes and scrubs the world's clips (desktop and phone) when the browser can play H.264, checks each visitor downloads only the right first poster, and checks that every piece of text reaches WCAG AA contrast in both themes. I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, when the share image is missing, over 300 KB or not the declared size, when a phone poster is missing, when a clip has the wrong size or will not decode, when the poster preload is for the wrong visitor, and when a text colour drops below the minimum (the old rust, gold, footer text and button fill, the dark-mode toast, the copy-link icon: each one on its own) (the pill check can only fail with the real html2canvas, so on GitHub) |
+| `tests/smoke.mjs` | 36 (39 when the libraries can be loaded) | the version you can run yourself (§9); it now also decodes and scrubs the world's clips (desktop and phone) when the browser can play H.264, checks each visitor downloads only the right first poster, and checks that every piece of text reaches WCAG AA contrast in both themes, at phone width with the menu open, and on the world page (on the real pixels behind the text, 4 screen sizes × 2 languages). I confirmed it fails when an image goes missing, when copy drifts, when `world.js` throws, when a `color-mix()` returns to the page CSS, when the share image is missing, over 300 KB or not the declared size, when a phone poster is missing, when a clip has the wrong size or will not decode, when the poster preload is for the wrong visitor, and when a text colour drops below the minimum (the old rust, gold, footer text and button fill, the dark-mode toast, the copy-link icon: each one on its own), when the phone-width "EISSA 89" colour goes back to the base rust, and when the world's dark veil is removed (the label then measures 1.8 : 1 and 2.6 : 1 on a small phone); with `--world-frames` also when the label tint or the header gradient is removed (the pill check can only fail with the real html2canvas, so on GitHub) |
 
 **Not checked — please do these yourself:**
 
@@ -216,7 +236,7 @@ Checked in a real headless Chromium 158 (Playwright 1.63, software WebGL), again
 * Firefox, Safari / WebKit, iPhone and Android devices, and any real GPU (everything ran on software GL).
 * Real video on real devices: the shipped H.264 clips were scrubbed in headless Chromium (software decoding, desktop and phone sizes, Arabic and English), but never on a real iPhone or Android phone, in Safari or in Firefox. Scrubbing a video with the scroll is the heaviest thing this site does: open `/world/` on the slowest phone you have and scroll through it.
 * Screen readers, Lighthouse / Web Vitals, and the deployed `github.io` site.
-* Contrast of the text over the hero photo, of the phone menu, and of the `/world/` page (the contrast check covers `index.html` and its dialogs).
+* Contrast of the text over the hero photo (a check cannot know what a photo shows behind the text; the world page's text *is* measured on the real pixels, §5), and contrast on real devices, in Safari and with the real Google Fonts (the tests block the fonts, so the fallback fonts set the text width).
 * How the dots and the ink actually look on a real GPU and a real display.
 
 Manual checklist (about ten minutes):
@@ -249,6 +269,7 @@ npm i -D playwright && npx playwright install chromium     # once
 node tests/smoke.mjs                                       # serves this folder itself
 node tests/smoke.mjs --headed                              # watch it
 node tests/smoke.mjs --url=https://eissa89.github.io/eissa-card/    # the deployed site
+node tests/smoke.mjs --world-frames                        # also measures text contrast on real frames of the world's clips (slow, needs H.264)
 ```
 
 With internet it uses the real libraries from their CDNs and says so; without, it passes when the page degrades as designed. Exit
@@ -270,7 +291,7 @@ suite was written with.
 ## 10. Suggestions ("suggest more")
 
 Ordered by value for effort. Already done and no longer listed: the lighter share image, the opt-in lighter ink loading (§4.1), the
-smoke test on GitHub (§9) and the light-theme text contrast (§5). None of the items below change how the page looks, except the avatar
+smoke test on GitHub (§9) and the text contrast of every page, the phone menu and the world page included (§5). None of the items below change how the page looks, except the avatar
 crop and the footage swap, which you would decide on.
 
 1. **Self-host + SRI + CSP.** Vendor the three libraries (§8) and add a `Content-Security-Policy` meta that allows only your own

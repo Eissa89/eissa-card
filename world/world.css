@@ -139,6 +139,11 @@ html[lang="en"] .sw-copy__eyebrow {
   font-size: 0.74rem;
   letter-spacing: 0.14em;
 }
+/* Small text on moving art has to hold 4.5 : 1 against the pixels behind it (tests/smoke.mjs measures that on the stills).
+   A 12% tint toward white is enough on desktop, where the intro's glowing line passes close behind the label. */
+.sw-copy__eyebrow {
+  color: color-mix(in srgb, var(--sw-accent) 88%, #fff);
+}
 
 /* Arabic joins its letters: no tracking, no forced capitals, taller lines. */
 html[lang="ar"] .sw-copy__num,
@@ -248,6 +253,39 @@ html[dir="rtl"] .world-mirror .sw-scene__video {
      intro paragraph + tags touch it). */
   .sw-copy {
     bottom: calc(clamp(96px, 15dvh, 132px) + env(safe-area-inset-bottom));
+  }
+
+  /* The engine's bottom gradient has a fixed height, but the text block does not: on a short screen (360 x 640) its top climbs out of
+     the gradient into the bright part of the scene. Measured on the pixels behind the text, the rust label in the intro was lost on the
+     glowing horizon line (1.0 : 1) and the finale's label sat on the rings (1.8 : 1). So the block brings its own veil, which follows
+     it whatever its height, and the small label above the title takes a lighter tint of its colour (without the tint it falls to
+     4.0 : 1 on the smallest phones while the intro scrolls away). */
+  .sw-copy::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -64px -40px -40px;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      transparent 0,
+      color-mix(in srgb, var(--sw-bg) 88%, transparent) 64px,
+      color-mix(in srgb, var(--sw-bg) 88%, transparent) calc(100% - 40px),
+      transparent 100%
+    );
+  }
+  .sw-copy__eyebrow {
+    color: color-mix(in srgb, var(--sw-accent) 55%, #fff);
+  }
+
+  /* The brand name has no backing of its own and the rings reach the top of the screen in some scenes (3.7 : 1 at 820 px wide). */
+  .sw-topbar::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -28px;
+    pointer-events: none;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--sw-bg) 72%, transparent), transparent);
   }
 }
 @media (max-width: 520px) {
